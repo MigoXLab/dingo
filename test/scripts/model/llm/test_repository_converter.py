@@ -34,7 +34,9 @@ def test_converter_annotates_only_later_members_of_duplicate_group():
     assert DERIVED_DUPLICATE_FIELD not in first.to_dict()
 
     findings = getattr(second, DERIVED_DUPLICATE_FIELD)
-    assert [item["label"] for item in findings] == ["Similarity.Normalized_Token_Duplicate"]
+    assert [item["label"] for item in findings] == [
+        "Similarity.Exact_Content_Duplicate", "Similarity.Normalized_Token_Duplicate",
+    ]
     assert DERIVED_DUPLICATE_FIELD in second.to_dict()
 
 
@@ -44,7 +46,7 @@ def test_converter_keeps_unique_records_unannotated():
     assert not hasattr(only, DERIVED_DUPLICATE_FIELD)
 
 
-def test_local_executor_surfaces_cross_record_duplicates_and_strips_derived_field(tmp_path, monkeypatch):
+def test_local_executor_surfaces_cross_record_duplicates_and_keeps_provenance(tmp_path, monkeypatch):
     from dingo.config import InputArgs
     from dingo.exec.local import LocalExecutor
     from dingo.io.output.eval_detail import EvalDetail
@@ -65,7 +67,7 @@ def test_local_executor_surfaces_cross_record_duplicates_and_strips_derived_fiel
         task_name="repository_converter_executor",
         input_path=str(source),
         output_path=str(tmp_path / "output"),
-        dataset={"source": "local", "format": "repository_code_jsonl"},
+        dataset={"source": "repository_local", "format": "repository_code_jsonl"},
         executor={"max_workers": 2, "batch_size": 2, "result_save": {"bad": True, "good": True, "merge": True}},
         evaluator=[
             {
@@ -94,4 +96,6 @@ def test_local_executor_surfaces_cross_record_duplicates_and_strips_derived_fiel
     results_path = Path(summary.output_path) / "all_results.jsonl"
     rows = {row["track_id"]: row for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip() for row in [json.loads(line)]}
     assert DERIVED_DUPLICATE_FIELD not in rows["one"]
-    assert rows["two"][DERIVED_DUPLICATE_FIELD][0]["label"] == "Similarity.Normalized_Token_Duplicate"
+    assert [item["label"] for item in rows["two"][DERIVED_DUPLICATE_FIELD]] == [
+        "Similarity.Exact_Content_Duplicate", "Similarity.Normalized_Token_Duplicate",
+    ]

@@ -1,45 +1,204 @@
 # Repository Code Quality Pipeline
 
-`LLMRepositoryCodeQualityPipeline` is the initial repository-code quality entry point.
-It combines per-record model review with deterministic and cross-record rules.
+For the `code_validator` main QC decision policy, use
+`LLMRepositoryCodeValidatorPipeline` with `dataset.format=repository_code_jsonl`
+and `fields={}`. It runs the same repository rule battery, enables ClamAV and
+Gitleaks, selects review candidates by issue code (1% deterministic sampling
+for header findings), and replays fail/review/coverage dispositions. It does
+not add Dingo-only advertisement, security, or repetition rules. Supply the
+standard `key`, `api_url`, and `model` evaluator config; this model entry point
+rejects missing credentials instead of silently treating unreviewed candidates
+as final. The rule-only entry point is `RuleRepositoryCodeValidator`.
+Both use Dingo's packaged `rules/config/strict_schema.json` for the main QC
+field policy, so the reference project's checkout is not needed at runtime.
+For a rule-only run, copy
+`examples/repository_code_quality/main_rule_config.json`, set its `input_path`
+and `output_path`, then run `dingo eval --input <config.json> --json`.
 
-| Requested check | Public label | Implementation |
+The existing `LLMRepositoryCodeQualityPipeline` below remains an extended
+Dingo research pipeline with additional checks and therefore may produce
+different decisions from the main QC policy.
+
+`LLMRepositoryCodeQualityPipeline` is the Dingo entry point for repository-code
+quality. It calls `RuleRepositoryCodeValidator.eval()` for the repository-code
+rules included in Dingo, then runs Dingo's additional deterministic
+security/repetition checks and configured LLM stages. The converter performs
+cross-record duplicate detection before the pipeline runs. These rules were
+originally adapted from `code_validator`; execution does not import, invoke,
+or require that separate project.
+
+The public Dingo result is one `EvalDetail`. Imported issue codes are exposed as
+`CodeValidator.<issue_code>`; duplicate findings retain the `Similarity.*`
+labels and carry their original codes in `repository_duplicate_findings`.
+`[fail]` issues set `status=true`; `[review]` issues set `verdict=warning`; and
+`[not_evaluated]` codes report coverage gaps. A failed LLM stage adds a
+`REVIEW_EXECUTION_ERROR.<stage>` label. Existing confirmed rule failures remain
+bad records even when an LLM stage fails; a record with no confirmed finding
+becomes non-applicable if model review fails.
+
+The imported rules cover schema, content identity and validity, syntax and
+truncation, quality anomalies, PII/secrets, malware signatures and behavior
+candidates, license/header checks, language/path/metadata consistency, illegal
+content candidates, and document/fence checks. Cross-record checks cover exact
+content, normalized Token exact and near duplicates, and structured document
+exact and near duplicates. Token duplicates are failures. Structured/document
+exact and near duplicates are review candidates, matching the main
+`code_validator` disposition.
+
+| Check | Dingo label | Decision source |
 |---|---|---|
-| Missing required field | `Effectiveness.Missing_Required` | Requires `track_id`, `source`, `content`, and `language` |
-| Empty required/non-empty field | `Effectiveness.Empty_Required` | Rejects null and blank required fields; optional SHA cannot be empty when present |
-| Field type mismatch | `Effectiveness.Field_Type_Mismatch` | `track_id` is string/integer; source/content/language/SHA are strings |
-| Field length out of range | `Effectiveness.Field_Length_Out_Of_Range` | `source` ≤4096 and `language` ≤64 characters |
-| Field format mismatch | `Effectiveness.Field_Regex_Mismatch` | Source URI/path/name format and lowercase 64-hex SHA-256 |
-| Empty or whitespace-only content | `Effectiveness.Empty_Content` | Deterministic hard gate |
-| Whole-record placeholder | `Effectiveness.Placeholder_Content` | ≤32 chars and placeholder vocabulary |
-| Error/fetch placeholder | `Effectiveness.Error_Placeholder_Content` | ≤128 chars and error-status vocabulary |
-| Invalid Unicode | `Effectiveness.Invalid_Unicode` | Surrogates, mojibake sequences, or excessive U+FFFD |
-| Illegal control characters | `Effectiveness.Illegal_Control_Characters` | Unexplained C0/C1 characters with language/literal allowances |
-| Extreme content dimensions | `Effectiveness.Extreme_Length` | Character, maximum-line, and average-line thresholds |
-| Content hash mismatch | `Effectiveness.Content_SHA256_Mismatch` | UTF-8 SHA-256 against `sha256`/`dedup_content_sha256` |
-| Code truncated at EOF | `Completeness.Code_Truncation` | Tree-sitter ERROR/MISSING in final 512 UTF-8 bytes plus an independent lexical tail signal |
-| Advertisement or unrelated promotion | `Effectiveness.Advertisement` | `LLMTextAdvertisement` |
-| PII and sensitive information | `Security.PII_Exposure`, `Security.Internal_Endpoint_Exposure` | Checksum/context rules first; ambiguous redacted candidates use contextual LLM review |
-| Secret credentials | `Security.Secret_Credentials` | Provider signatures and credential structures first; ambiguous redacted candidates use contextual LLM review |
-| Pornography, gambling, drugs | `Security.Porn`, `Security.Gamble`, `Security.Drug` | Repository adapter based on `LLMSecurityProhibition` |
-| Harmful political content | `Security.Politics` | Repository adapter based on `LLMSecurityPolitics` |
-| Repetition inside one record | `Similarity.Intra_Document_Repetition` | zlib ratio below 8%, or at least 20 non-empty lines with unique-line ratio below 8% |
-| Normalized token duplicate | `Similarity.Normalized_Token_Duplicate` | Comment/whitespace-insensitive token hash |
-| Token-shingle near duplicate | `Similarity.Token_Shingle_Near_Duplicate` | 5-token shingles, token ratio at least 0.80, Jaccard at least 0.90 |
+| Per-record schema, identity, content, syntax, quality, security, metadata and document checks | `CodeValidator.<issue_code>` | Imported `code_validator` rule registry |
+| Exact content duplicate | `Similarity.Exact_Content_Duplicate` | Imported SHA-256 content fingerprint |
+| Token sequence duplicate | `Similarity.Normalized_Token_Duplicate` | Imported normalized token fingerprint |
+| Token near duplicate | `Similarity.Token_Shingle_Near_Duplicate` | Imported token shingle/Jaccard logic |
+| Structured content duplicate or near duplicate | `Similarity.Structured_Content_Duplicate`, `Similarity.Structured_Content_Near_Duplicate` | Imported structured fingerprints; both are `review` |
+| Mechanical repetition within a document | `Similarity.Intra_Document_Repetition` | Dingo deterministic check |
+| Confirmed sensitive/security content | `Security.*` | Dingo deterministic checks |
+| Advertisement, contextual sensitive data and prohibited/political content | `Effectiveness.Advertisement`, `Security.*` | Dingo LLM stages |
 
 Cross-record findings are annotated by the `repository_code_jsonl` converter in input order
 during the load phase, before concurrent evaluation. The first
 record in a duplicate group is retained as the representative and is not marked duplicate.
-Schema, input/content, and truncation checks are hard gates: a hit marks the record bad and
-skips all LLM stages for that record. Truncation applies to code with 80–2,000,000 characters,
-excludes document/configuration/lock formats, and requires both parser-tail evidence and an
-unclosed string/comment/delimiter, trailing operator/comma/open delimiter, or a Python suite
-header without a body. Unsupported languages or unavailable parsers are coverage gaps and are
-never reported as truncation.
+Imported rule failures do not skip useful LLM stages. Empty content and whole-record
+placeholder/error payloads skip contextual model review. Unsupported languages or
+unavailable parsers are reported as coverage gaps rather than truncation failures.
 Security findings include the raw matched value in `EvalDetail.reason` so reviewers can
 verify each hit. Raw values remain local and are removed from candidates before contextual
 LLM review. The evaluator only detects and reports findings; it never replaces or mutates
 `content`. Treat result files as sensitive artifacts and restrict their access accordingly.
+
+The `repository` extra installs Pygments, tree-sitter-language-pack, YARA, and
+phonenumbers. YARA rules are bundled in the package. Environment checks run
+once per process before the first record is evaluated (fail-fast): a missing
+YARA engine or Pygments, or a tree-sitter-language-pack older than 1.13
+(0.9.x lacks eight grammars and silently degrades syntax checks), raises
+immediately with the `pip install 'dingo-python[repository]'` hint instead of
+producing degraded results. Optional fallbacks (phonenumbers, enry) only log
+a warning when absent; missing syntax-arbitration tools (real parsers,
+cross-version arbiter venv) also only warn — first-pass syntax failures then
+stand as failures without cross-check, matching the single-source
+arbitration policy.
+
+ClamAV and Gitleaks are integrated into the Dingo rule adapter. The full
+`LLMRepositoryCodeQualityPipeline` enables both by default; set
+`clamav_enabled=false` or `gitleaks_enabled=false` to disable one explicitly.
+The standalone rule evaluator leaves both disabled by default. An enabled but
+unavailable scanner (missing executable, failing capability probe) raises
+immediately at startup — install the system commands before running, or
+disable the scanner explicitly. Install the
+system commands separately: the Python `repository` extra does not install
+ClamAV, its signature database, or Gitleaks. ClamAV rejects databases older
+than 30 days. Optional `clamav_executable` / `gitleaks_executable` select the
+command; `clamav_timeout` / `gitleaks_timeout` default to 600 / 300 seconds
+per batch. The repository-specific datasets stage scanner results for each
+`executor.batch_size` input batch; the rule adapter reads each record's staged
+result. Direct evaluator calls scan one record. The shared `LocalExecutor` has
+no repository-specific scanning branch.
+
+ClamAV hits merge with YARA and behavior evidence into one `malware_candidate`.
+Gitleaks emits `gitleaks_secret_candidate` with rule IDs only. Both candidates
+use the internal `LLMRepositoryCandidateReview` stage through Dingo's existing
+LLM client. `confirmed` changes the candidate reason to `[fail]` and marks the
+record bad; `overturned` changes it to `[pass]`; `uncertain` keeps `[review]`.
+Other confirmed findings on the same record remain failures. Scanner execution
+errors emit `[not_evaluated]` labels (`clamav_scan_error`, `gitleaks_scan_error`)
+and are never sent to the model as positive findings. Missing tools therefore
+remain visible in Dingo's standard report. Model errors retain candidates and
+add `REVIEW_EXECUTION_ERROR.<stage>`. The main QC candidate stage uses the
+reference project's per-code criteria and 6,000-character evidence windows,
+including malware line windows and expanded illegal-content context.
+TruffleHog is not connected
+in either project's main quality path.
+
+This pipeline targets single-machine runs on a fixed server via
+`LocalExecutor`. See the [environment deployment guide](repository_code_quality_environment.md)
+for scanner, virus database, and syntax-arbiter setup. Install with the source checkout and run:
+
+```bash
+pip install -e "<dingo-checkout>[repository]"
+```
+
+From the checkout, `python -m pip install -e ".[repository]"` installs Dingo's
+core/runtime dependencies and `requirements/repository.txt`. Installing that
+requirements file alone installs only the extra rule dependencies. Python
+3.10+ is required. The extra includes Pygments, both main Tree-sitter packages,
+YARA Python bindings, phonenumbers, PyYAML, unicodedata2, regex, json5 and toml.
+
+System tools must be installed through the operating system or an approved
+binary distribution. Gitleaks must be 8.19 or newer: the pipeline invokes the
+`gitleaks dir` subcommand introduced in 8.19, so older 8.x releases shipped by
+distribution repositories cannot be used; on Linux, install the official
+binary from GitHub Releases instead. On macOS with Homebrew:
+
+```bash
+brew install clamav gitleaks
+# Configure freshclam's database/mirror settings for your environment first.
+freshclam
+clamscan --version
+gitleaks version
+```
+
+On Ubuntu/Debian, ClamAV comes from apt and Gitleaks from GitHub Releases:
+
+```bash
+sudo apt update && sudo apt install -y clamav
+sudo systemctl enable --now clamav-freshclam   # keep the signature database current
+GITLEAKS_VERSION=8.24.3
+curl -LO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+sudo tar -xf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -C /usr/local/bin gitleaks
+sudo chmod +x /usr/local/bin/gitleaks
+```
+
+On CentOS/RHEL/Rocky, install ClamAV from EPEL (`dnf install -y epel-release
+clamav clamav-update`, then `systemctl enable --now clamav-freshclam`) and
+Gitleaks from GitHub Releases the same way.
+
+ClamAV needs a readable signature database updated within 30 days; installing
+the command alone is insufficient. `yara-python` wheels bundle the engine on
+supported platforms; source builds may require the system libyara/build tools.
+Optional syntax arbitration commands are `swift`, `clang`, `gfortran`,
+`iverilog`, and `glslangValidator`; install the corresponding compiler packages
+for the target OS. Missing optional syntax tools reduce arbitration coverage.
+No Python requirements entry can install these system commands or virus data.
+
+Prepare the separate cross-version arbitration environment from the checkout:
+
+```bash
+python3 -m venv ~/.dingo/arbiter
+~/.dingo/arbiter/bin/python -m pip install -r requirements/repository-arbiter.txt
+```
+
+Use an existing arbiter environment if already configured. Keep the old grammar
+pack isolated from the main Dingo environment. Model review also requires
+`OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` for the example entry point;
+S3 input requires the standard Dingo S3 connection configuration.
+
+Syntax checks use every arbitration tool by default (no flags needed):
+real compilers (`swift`/`clang`/`gfortran`/`iverilog`/`glslangValidator`,
+auto-detected) and the pack2 cross-version interpreter. The pack2 interpreter
+needs a separate environment with `tree-sitter-language-pack>=0.9,<1.0`
+(`tree-sitter-language-pack>=0.9,<1.0`); it is auto-discovered at
+`~/.dingo/arbiter/bin/python`, `<dingo-checkout>/.arbiter-venv/bin/python`,
+or the `DINGO_SYNTAX_PACK2_PYTHON` override. A missing tool only degrades
+syntax verdicts back to single-parser mode. With arbitration enabled,
+first-pass syntax errors are re-judged: an agreeing arbiter confirms the
+failure, a disagreeing one downgrades the record to
+`syntax_cross_version_review`, and a real-compiler "clean" verdict suppresses
+the finding entirely. Dingo runs on a fixed server where
+`requirements/repository.txt` installs the complete grammar set at once
+(tslp >= 1.13); the upstream per-language fallback packages
+(`tree-sitter-c` etc., designed for mixed distribution environments) are
+deliberately disabled — a grammar unavailable in the main pack is reported
+as a `parser_unavailable` coverage code, with no local fallback.
+
+Inputs use the repository-specific `dataset.source = "repository_local"` or `"repository_s3"` (with
+`dataset.s3_config`) and `dataset.format = "repository_code_jsonl"`.
+The repository S3 source retains the existing S3 UTF-8 decoding behavior; undecodable bytes
+still raise a read error. The converter's
+duplicate index is in memory and scoped to one input stream, so run one input
+stream per task for global cross-record results. The original `code_validator`
+repository has no license file in the reviewed checkout; redistribution of the
+vendored source needs license clearance before publishing.
 
 ## Sensitive-data coverage
 
@@ -82,29 +241,35 @@ identifiers).
 
 ## LocalExecutor entry point
 
-The supported batch entry point uses Dingo's standard `LocalExecutor`:
-
-```bash
-pip install -e ".[repository]"
-
-export OPENAI_API_KEY="..."
-export OPENAI_BASE_URL="https://example.com/v1"
-export OPENAI_MODEL="model-name"
-
-PYTHONPATH=. python examples/repository_code_quality/evaluate_repository_executor.py \
-  --input /path/to/repository.jsonl \
-  --output outputs/repository-code-quality \
-  --workers 6 \
-  --batch-size 100
-```
+The pipeline runs through Dingo's standard `LocalExecutor`. Configure the
+`repository_code_jsonl` format and `LLMRepositoryCodeQualityPipeline` evaluator;
+both scanner switches default to true in this pipeline.
 
 Use `--start-index` and `--end-index` for bounded smoke tests. Evaluator field mapping
 is intentionally empty so all repository metadata remains available to tokenization,
-duplicate grouping, and result traceability. Input uses the `repository_code_jsonl` converter:
-standard JSONL parsing plus streaming cross-record duplicate annotation; malformed JSON is
-treated as a data-loading error rather than a repository quality label. The derived field
+duplicate grouping, and result traceability. Input uses the `repository_code_jsonl` converter
+with Dingo's existing `local` / `s3` data sources: record-level findings for
+malformed JSON and non-object JSON, plus streaming cross-record duplicate
+annotation. Invalid UTF-8 remains a source read error. S3 prefixes
+read `.jsonl` objects; the existing S3 source does not decompress `.jsonl.gz`.
+The local source retains its existing file reading behavior, including UTF-8
+decoding before conversion and support for explicit gzip files.
+The derived field
 findings travel to the evaluator as the extra field `repository_duplicate_findings`;
 because Dingo only auto-strips derived fields for ms-swift outputs, flagged records also
-when `result_save.raw=false`, keep that field in saved result raw_data as duplicate provenance. Under distributed Spark
-execution the converter state is worker-local, so cross-record checks degrade to
-within-partition scope.
+keep that field in saved result raw_data as duplicate provenance. Dingo writes
+`summary.json` and per-label JSONL results. Duplicate labels and
+their counts are in the standard summary; per-record duplicate findings carry
+first-seen references, similarity, and disposition in the standard result files.
+No separate duplicate-group report is generated. Note that pure review-level
+records are only persisted to result files when `result_save.good=true`; the summary
+`type_count` always counts every record. This pipeline
+targets fixed-server LocalExecutor runs; keep one input stream per task so
+cross-record checks stay global.
+
+The standard summary also aggregates evaluator `statistics`: `failed_records`,
+`review_records`, and `coverage_gap_records` (overlap is possible). Use these
+alongside per-record dispositions: label counts include candidates, overturned
+findings and coverage labels, so they are not confirmed failure counts.
+See [the capability comparison](repository_code_quality_comparison.md) for the
+remaining execution and policy differences from code_validator.

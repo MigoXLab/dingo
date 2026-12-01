@@ -9,8 +9,8 @@ Four shapes are explicitly NOT license findings:
 3. references to a license (see LICENSE file, License sections, tags, URLs);
 4. literal uses of the word "license" unrelated to copyright licensing.
 
-Reference shapes that carry no granting clauses are emitted as review-level
-findings so humans can resolve them; the other three shapes stay silent.
+Reference shapes that carry no granting clauses are emitted as suspected-level
+(report-only) findings so humans can resolve them; the other three shapes stay silent.
 
 Detection is two-stage: this module produces candidates (family, line span, and a
 bounded excerpt) and ``LLMRepositoryLicenseReview`` decides whether the quoted
@@ -286,7 +286,7 @@ def license_findings(data: Any) -> list[dict[str, str]]:
 
 
 def license_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings for license references without granting clauses."""
+    """Suspected-level findings for license references without granting clauses."""
     content = getattr(data, "content", None)
     if not isinstance(content, str):
         return []
@@ -298,9 +298,10 @@ def license_review_findings(data: Any) -> list[dict[str, str]]:
         match = pattern.search(region)
         if match:
             return [{
-                "label": "Security.License_Reference_Review",
+                "label": "Security.License_Reference_Suspected",
                 "reason": (
-                    "License reference without granting clauses needs human resolution: "
+                    "Suspected license reference without granting clauses; report-only, "
+                    "needs human resolution: "
                     f"{match.group(0)!r}."
                 ),
             }]

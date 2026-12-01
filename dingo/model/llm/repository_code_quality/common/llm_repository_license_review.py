@@ -3,7 +3,10 @@
 ``Security.License_Header`` drives data cleaning: the reported line span is meant
 to be stripped from the record. A signature match alone cannot tell licensing
 boilerplate from license wording carried by data content, so each candidate is
-adjudicated here before the hard label is emitted.
+adjudicated here before the hard label is emitted. A rejected candidate is
+downgraded to ``Security.License_Reference_Suspected`` (report-only), which shares
+the label with the rule-side reference findings in ``rules_license`` but never
+carries a cleaning span.
 """
 
 import json
@@ -93,6 +96,9 @@ Judge only the quoted region and the surrounding lines shown. Return only JSON:
             metric=cls.__name__,
             status=True,
             score=0,
-            label=["Security.License_Reference_Review"],
-            reason=[f"License wording is not a strippable header block: {parsed.reason}"],
+            label=["Security.License_Reference_Suspected"],
+            reason=[
+                "Suspected license wording that is not a strippable header block; "
+                f"report-only: {parsed.reason}"
+            ],
         )

@@ -95,7 +95,7 @@ def test_contextual_format_character_review_is_reported_without_hard_gate():
     )
     assert input_content_findings(data) == []
     review = input_content_review_findings(data)
-    assert [item["label"] for item in review] == ["Effectiveness.Contextual_Format_Character_Review"]
+    assert [item["label"] for item in review] == ["Effectiveness.Contextual_Format_Character_Suspected"]
     assert "count=1" in review[0]["reason"]
 
 
@@ -111,7 +111,7 @@ def test_pipeline_surfaces_contextual_review_finding_without_hard_gate(monkeypat
     )
     result = LLMRepositoryCodeQualityPipelineV2.eval(data)
     assert result.applicable
-    assert result.label == ["Effectiveness.Contextual_Format_Character_Review"]
+    assert result.label == ["Effectiveness.Contextual_Format_Character_Suspected"]
     assert result.score == 0
 
 
@@ -134,7 +134,7 @@ def test_language_consistency_flags_confirmed_mismatch_only():
     assert [item["label"] for item in mismatch] == ["Effectiveness.Language_Content_Mismatch"]
     assert language_consistency_findings(repository_data(java, language="java", file_name="Foo.java")) == []
     review = language_consistency_review_findings(repository_data("prose only\n", language="python", file_name="notes.md"))
-    assert [item["label"] for item in review] == ["Effectiveness.Language_Mismatch_Review"]
+    assert [item["label"] for item in review] == ["Effectiveness.Language_Mismatch_Suspected"]
 
     sql = "SELECT a, b FROM t WHERE c = 1;\nCREATE TABLE x (id INT);\n"
     assert language_consistency_findings(repository_data(sql, language="TSQL", file_name="q.sql")) == []
@@ -326,10 +326,10 @@ def test_non_license_shapes_stay_silent_or_go_to_review():
 
     reference = repository_data("// See the LICENSE file for details.\npackage x;\n", file_name="A.java")
     assert license_findings(reference) == []
-    assert [item["label"] for item in license_review_findings(reference)] == ["Security.License_Reference_Review"]
+    assert [item["label"] for item in license_review_findings(reference)] == ["Security.License_Reference_Suspected"]
 
     tag = repository_data("# license: MIT\nprint(1)\n", file_name="m.py")
-    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Review"]
+    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Suspected"]
 
     trap = repository_data(
         "class LicenseManager:\n    def validate_license(self, plate):\n        return bool(plate)\n",
@@ -345,7 +345,7 @@ def test_license_url_tag_is_review_not_cleaning_target():
         file_name="148044.json",
     )
     assert license_findings(tag) == []
-    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Review"]
+    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Suspected"]
 
 
 def test_language_adjustments_silence_dialect_and_suffix_collisions():
@@ -422,7 +422,7 @@ def test_pipeline_drops_candidates_the_model_rejects(monkeypatch):
         if evaluator is LLMRepositoryLicenseReview:
             return EvalDetail(
                 metric=evaluator.__name__, status=True, score=0,
-                label=["Security.License_Reference_Review"],
+                label=["Security.License_Reference_Suspected"],
                 reason=["License wording is not a strippable header block: CVRF legal note."],
             )
         return reviewed(evaluator)
@@ -438,7 +438,7 @@ def test_pipeline_drops_candidates_the_model_rejects(monkeypatch):
     assert license_candidates(data)
     result = LLMRepositoryCodeQualityPipelineV2.eval(data)
     assert "Security.License_Header" not in result.label
-    assert "Security.License_Reference_Review" in result.label
+    assert "Security.License_Reference_Suspected" in result.label
 
     shell_data = repository_data(REVERSE_SHELL_SCRIPT, language="sh", file_name="test_helper.sh")
     shell_result = LLMRepositoryCodeQualityPipelineV2.eval(shell_data)
@@ -463,15 +463,15 @@ def test_pipeline_keeps_rule_verdict_when_confirmation_stage_fails(monkeypatch):
 
 V2_ONLY_LABELS = {
     "Effectiveness.Contextual_Character_Anomaly",
-    "Effectiveness.Contextual_Format_Character_Review",
+    "Effectiveness.Contextual_Format_Character_Suspected",
     "Effectiveness.Archive_Artifact",
     "Effectiveness.Language_Content_Mismatch",
-    "Effectiveness.Language_Mismatch_Review",
+    "Effectiveness.Language_Mismatch_Suspected",
     "Effectiveness.Todo_Empty_Implementation",
     "Effectiveness.NotImplemented_Placeholder",
-    "Effectiveness.Placeholder_Implementation_Review",
+    "Effectiveness.Placeholder_Implementation_Suspected",
     "Security.License_Header",
-    "Security.License_Reference_Review",
+    "Security.License_Reference_Suspected",
     "Security.Reverse_Shell",
     "Security.ClamAV_Detection",
 }

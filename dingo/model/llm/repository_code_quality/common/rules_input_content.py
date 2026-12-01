@@ -533,7 +533,7 @@ def contextual_character_findings(data: Any) -> list[dict[str, str]]:
 
 
 def input_content_review_findings(data: Any) -> list[dict[str, str]]:
-    """Return review-level findings that report but never hard-gate a record."""
+    """Return suspected-level findings that report but never hard-gate a record."""
     content = getattr(data, "content", None)
     if not isinstance(content, str):
         return []
@@ -543,6 +543,7 @@ def input_content_review_findings(data: Any) -> list[dict[str, str]]:
     if not reason:
         return []
     return [_finding(
-        "Contextual_Format_Character_Review",
-        f"Format character(s) in document boundary or comment context need review: {reason}.",
+        "Contextual_Format_Character_Suspected",
+        f"Suspected format character(s) in document boundary or comment context; "
+        f"report-only, not a cleaning target: {reason}.",
     )]

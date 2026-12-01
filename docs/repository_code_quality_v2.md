@@ -14,20 +14,58 @@ evaluator name.
 | Requested check | Public label | Implementation |
 |---|---|---|
 | Zero-width, private-use, or unassigned code points | `Effectiveness.Contextual_Character_Anomaly` | Hard gate with a script/context exemption whitelist (BOM, soft hyphen in justified text, emoji ZWJ, icon-font paths, ABAP comment columns) |
-| Ambiguous format characters | `Effectiveness.Contextual_Format_Character_Review` | Review level: format characters in document-boundary or comment context |
+| Ambiguous format characters | `Effectiveness.Contextual_Format_Character_Suspected` | Suspected (report-only): format characters in document-boundary or comment context |
 | Non-code artifact | `Effectiveness.Archive_Artifact` | Archive suffix, RCS/CVS `,v` path, or RCS archive header signature |
-| Declared language disagrees with content | `Effectiveness.Language_Content_Mismatch` | Content-signature audit (confirmed mismatch); suspected cases go to `Effectiveness.Language_Mismatch_Review` |
+| Declared language disagrees with content | `Effectiveness.Language_Content_Mismatch` | Content-signature audit (confirmed mismatch); suspected cases go to `Effectiveness.Language_Mismatch_Suspected` |
 | TODO stub | `Effectiveness.Todo_Empty_Implementation` | TODO-commented empty body, with a test-path exemption |
 | NotImplemented placeholder | `Effectiveness.NotImplemented_Placeholder` | Unconditional `raise NotImplementedError` / `throw new NotImplementedException` body |
-| Abstract or extension contract | `Effectiveness.Placeholder_Implementation_Review` | Review level: placeholder bodies that a subclass is expected to override |
+| Abstract or extension contract | `Effectiveness.Placeholder_Implementation_Suspected` | Suspected (report-only): placeholder bodies that a subclass is expected to override |
 | License declaration block | `Security.License_Header` | 18-family signature scan of the file head plus LICENSE/COPYING documents emits candidates; `LLMRepositoryLicenseReview` confirms before the cleaning span is reported |
-| License wording without a granting clause | `Security.License_Reference_Review` | Pointer, tag, and URL shapes, plus candidates the model rejects as payload rather than a strippable header |
+| License wording without a granting clause | `Security.License_Reference_Suspected` | Pointer, tag, and URL shapes, plus candidates the model rejects as payload rather than a strippable header |
 | Reverse shell | `Security.Reverse_Shell` | Ported YARA condition emits bounded candidates; `LLMRepositoryReverseShellReview` confirms operational payloads |
 | Malware signature hit | `Security.ClamAV_Detection` | Optional `clamdscan`/`clamscan` scan (`DINGO_CLAMAV_COMMAND`, `DINGO_CLAMAV_TIMEOUT`, `CLAMAV_DATABASE`); skipped silently when no engine is installed |
 
 Copyright-only notices, confidential or restrictive clauses, and unrelated literal uses of
 the word "license" (for example a `LicenseManager` class or licence-plate code) stay silent:
 they declare no rights and are not cleaning targets.
+
+## Label confidence tiers
+
+Every label carries a confidence tier, encoded in the label name rather than in a separate
+field:
+
+| Tier | Label shape | Meaning | Downstream use |
+|---|---|---|---|
+| Confirmed | no suffix, e.g. `Security.License_Header`, `Effectiveness.Contextual_Character_Anomaly` | A rule matched and, where a model stage exists, the model confirmed it | Cleaning target; line spans are meant to be stripped |
+| Suspected | `_Suspected` suffix | Evidence is ambiguous by design (dialect overlap, abstract contracts, document-boundary format characters, licence wording without a granting clause) | Report-only for human triage; never auto-cleaned |
+| Stage failure | `REVIEW_EXECUTION_ERROR.<stage>` | A model stage timed out or returned unparseable output | The record keeps the deterministic verdict and is excluded from scoring (`applicable=false`) |
+
+The `_Suspected` suffix replaces the earlier `_Review` suffix: "review" read like a problem
+category instead of a confidence level. Internal helper names (`*_review_findings`) keep the
+old wording and are not part of the public label contract.
+
+## How the two licence labels are produced
+
+A record can carry at most one of them; the two paths are mutually exclusive.
+
+- `Security.License_Header` — `rules_license.license_candidates()` scans the first 100 lines
+  for 18 licence families (and treats a file named `LICENSE`/`COPYING` as a whole-file licence
+  document), emits one candidate with the block line span and a bounded excerpt, and
+  `LLMRepositoryLicenseReview` confirms it as boilerplate belonging to this file. The label is
+  the cleaning target. If the licence stage fails, the pipeline fails open and reports the
+  deterministic candidate under the same label plus `REVIEW_EXECUTION_ERROR.license`.
+- `Security.License_Reference_Suspected` — two origins share the label:
+  1. rule side, `rules_license.license_review_findings()`: the head region matches a reference
+     pattern (`see the LICENSE file`, `license:`/`@license` tags, a `## License` heading, a
+     `creativecommons.org/licenses/` URL, "licensed under ... license") **and no family
+     signature matched**, so there is an indication of licensing but no granting clause;
+  2. model side, `LLMRepositoryLicenseReview.process_response()`: a family signature did match,
+     but the model judged the quoted region to be payload (dataset metadata, CVRF/CVE legal
+     notes, documentation prose, test fixtures) rather than a strippable header.
+
+  Origin 1 requires `not _matched_families(region)`, while candidates (and therefore origin 2)
+  require a family match or a licence document, so the two never fire on the same record.
+  Both are report-only and carry no line span.
 
 ## Candidate-then-confirm stages
 
@@ -46,7 +84,7 @@ handover flow (`YARA_RULE_MATCH` -> `GPT_MALWARE_CONTEXT_CONFIRMED`):
   whole-file license document. The model confirms licensing boilerplate and rejects license
   wording carried by data content — JSON/XML/YAML metadata fields, HTML page titles,
   CVRF/CVE legal notes, and corpus prose — which is reported as
-  `Security.License_Reference_Review` instead of a cleaning span.
+  `Security.License_Reference_Suspected` instead of a cleaning span.
 
 Rejected candidates are not reported. When a confirmation stage fails (timeout or invalid
 model output), the record keeps the deterministic verdict and is additionally marked

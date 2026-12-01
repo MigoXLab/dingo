@@ -4,7 +4,7 @@ V2 keeps the V1 contract (same required fields, same hard gates and LLM stages) 
 adds the checks ported from the handover validators:
 
 - contextual character anomalies (zero-width, private-use, unassigned) as a hard gate,
-  with a review-level label for ambiguous boundary contexts;
+  with a suspected-level (report-only) label for ambiguous boundary contexts;
 - deterministic rule groups: non-code artifacts, language/content consistency,
   TODO and NotImplemented placeholder implementations, optional ClamAV scan;
 - candidate-then-confirm stages for license declarations and reverse-shell code, so a

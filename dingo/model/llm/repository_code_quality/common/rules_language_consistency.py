@@ -3,7 +3,7 @@
 The signature engine and verdict logic are ported from
 code_validator/src/tools/language_audit/sample_content_language_audit.py
 (engine content-signatures-v3.3). Confirmed mismatches are hard findings;
-suspected mismatches stay review-level so ambiguous dialects never hard-fail.
+suspected mismatches stay report-only so ambiguous dialects never hard-fail.
 """
 
 from __future__ import annotations
@@ -461,15 +461,16 @@ def language_consistency_findings(data: Any) -> list[dict[str, str]]:
 
 
 def language_consistency_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings for suspected (not confirmed) language mislabels."""
+    """Suspected-level findings for unconfirmed language mislabels (report-only)."""
     verdict = _verdict(data)
     if not verdict or verdict["status"] != "suspected_mismatch":
         return []
     detected = ", ".join(verdict.get("content_detected") or []) or "unknown"
     return [{
-        "label": "Effectiveness.Language_Mismatch_Review",
+        "label": "Effectiveness.Language_Mismatch_Suspected",
         "reason": (
-            f"Declared language {verdict['language']!r} needs review against content evidence "
-            f"(candidates: {detected}); {verdict.get('reason', '')}."
+            f"Suspected language mismatch: declared language {verdict['language']!r} is not "
+            f"confirmed by content evidence (candidates: {detected}); report-only. "
+            f"{verdict.get('reason', '')}."
         ),
     }]

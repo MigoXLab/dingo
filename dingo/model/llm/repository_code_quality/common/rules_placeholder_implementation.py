@@ -225,12 +225,15 @@ def placeholder_implementation_findings(data: Any) -> list[dict[str, str]]:
 
 
 def placeholder_implementation_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings when an abstract/extension contract explains the stub."""
+    """Suspected-level findings when an abstract/extension contract explains the stub."""
     decision = _decision(data)
     if not decision or decision[0] != "review":
         return []
     _, reason = decision
     return [{
-        "label": "Effectiveness.Placeholder_Implementation_Review",
-        "reason": f"Placeholder implementation matches an abstract or extension contract: {reason}.",
+        "label": "Effectiveness.Placeholder_Implementation_Suspected",
+        "reason": (
+            "Suspected placeholder implementation that matches an abstract or extension "
+            f"contract; report-only: {reason}."
+        ),
     }]

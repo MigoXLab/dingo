@@ -9,12 +9,14 @@ Four shapes are explicitly NOT license findings:
 3. references to a license (see LICENSE file, License sections, tags, URLs);
 4. literal uses of the word "license" unrelated to copyright licensing.
 
-Reference shapes that carry no granting clauses are emitted as review-level
-findings so humans can resolve them; the other three shapes stay silent.
+Reference shapes are forwarded to the model as ``reference_only`` candidates: a phrase
+such as "released under the MIT license" grants rights even though no family regex
+matches it, while a bare pointer or metadata tag does not. The other three shapes stay
+silent.
 
 Detection is two-stage: this module produces candidates (family, line span, and a
-bounded excerpt) and ``LLMRepositoryLicenseReview`` decides whether the quoted
-region is licensing boilerplate or license wording carried by data content.
+bounded excerpt) and ``LLMRepositoryLicenseReview`` decides. Only a confirmed
+candidate yields ``Security.License_Header``; a rejected one yields nothing.
 """
 
 from __future__ import annotations
@@ -236,6 +238,37 @@ def _excerpt(lines: list[str], start: int, end: int) -> str:
     return "\n".join(line[:EXCERPT_LINE_CHARS] for line in window)[:EXCERPT_MAX_CHARS]
 
 
+def _reference_candidates(content: str, lines: list[str], region: str) -> list[dict[str, Any]]:
+    """Candidates for licence wording that no family signature covers.
+
+    The span uses the same license-comment-block expansion as a family match, so the
+    region the model adjudicates and the region cleaning would strip are identical and
+    never bleed into adjacent code lines. ``reference_only`` candidates never fail open:
+    without a family signature the rule evidence is too weak to strip lines on an LLM
+    outage.
+    """
+    for pattern in _LICENSE_REFERENCE_PATTERNS:
+        match = pattern.search(region)
+        if not match:
+            continue
+        matched = match.group(0).strip()
+        start, end = _header_block_span(content, match.start())
+        return [{
+            "families": ["LICENSE_REFERENCE"],
+            "line_start": start,
+            "line_end": end,
+            "license_document": False,
+            "reference_only": True,
+            "matched": matched[:EXCERPT_LINE_CHARS],
+            "excerpt": _excerpt(lines, start, end),
+            "summary": (
+                f"license reference without a family signature ({matched[:80]!r}) "
+                f"spans lines {start}-{end}"
+            ),
+        }]
+    return []
+
+
 def license_candidates(data: Any) -> list[dict[str, Any]]:
     """Stage one: license declaration candidates for model adjudication."""
     content = getattr(data, "content", None)
@@ -246,7 +279,7 @@ def license_candidates(data: Any) -> list[dict[str, Any]]:
     matches = _matched_families(region)
     license_document = _is_license_document(data)
     if not matches and not license_document:
-        return []
+        return _reference_candidates(content, lines, region)
     families = [family for family, _ in matches]
     if license_document:
         # The whole file is license text rather than a header block inside code.
@@ -260,6 +293,7 @@ def license_candidates(data: Any) -> list[dict[str, Any]]:
         "line_start": start,
         "line_end": end,
         "license_document": license_document,
+        "reference_only": False,
         "excerpt": _excerpt(lines, start, end),
         "summary": (
             f"license declaration block ({', '.join(families)}) spans lines {start}-{end}"
@@ -281,30 +315,11 @@ def license_rule_finding(candidate: dict[str, Any]) -> dict[str, str]:
 
 def license_findings(data: Any) -> list[dict[str, str]]:
     """Deterministic findings, kept as the fail-open verdict without model review."""
-    candidates = license_candidates(data)
+    candidates = [
+        candidate for candidate in license_candidates(data)
+        if not candidate.get("reference_only")
+    ]
     return [license_rule_finding(candidates[0])] if candidates else []
-
-
-def license_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings for license references without granting clauses."""
-    content = getattr(data, "content", None)
-    if not isinstance(content, str):
-        return []
-    lines = content.splitlines()
-    region = "\n".join(lines[:HEAD_LINE_LIMIT])
-    if _matched_families(region) or _is_license_document(data):
-        return []
-    for pattern in _LICENSE_REFERENCE_PATTERNS:
-        match = pattern.search(region)
-        if match:
-            return [{
-                "label": "Security.License_Reference_Review",
-                "reason": (
-                    "License reference without granting clauses needs human resolution: "
-                    f"{match.group(0)!r}."
-                ),
-            }]
-    return []
 
 
 def non_license_shapes(data: Any) -> list[str]:

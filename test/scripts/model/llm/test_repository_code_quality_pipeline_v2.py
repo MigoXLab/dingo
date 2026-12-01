@@ -3,22 +3,29 @@
 V1 stays covered by ``test_repository_code_quality_pipeline.py``; these tests pin the
 V2-only behaviour (contextual characters, artifacts, language consistency, placeholder
 implementations, license and reverse-shell candidate-then-confirm) plus the guarantee
-that V1 does not pick any of it up.
+that V1 does not pick any of it up. Every ambiguous rule verdict is a model candidate,
+so the tests also pin that a rejected candidate produces no label at all.
 """
+
+import re
+from pathlib import Path
 
 from dingo.io.input import Data
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.code_quality.base_code_quality import execution_error
 from dingo.model.llm.repository_code_quality import LLMRepositoryCodeQualityPipeline, LLMRepositoryCodeQualityPipelineV2
 from dingo.model.llm.repository_code_quality.common import rules_input_content as input_content_rules
+from dingo.model.llm.repository_code_quality.common.llm_repository_format_character_review import LLMRepositoryFormatCharacterReview
+from dingo.model.llm.repository_code_quality.common.llm_repository_language_review import LLMRepositoryLanguageReview
 from dingo.model.llm.repository_code_quality.common.llm_repository_license_review import LLMRepositoryLicenseReview
 from dingo.model.llm.repository_code_quality.common.llm_repository_malware_review import LLMRepositoryReverseShellReview
+from dingo.model.llm.repository_code_quality.common.llm_repository_placeholder_review import LLMRepositoryPlaceholderReview
 from dingo.model.llm.repository_code_quality.common.rules_artifact import artifact_findings
-from dingo.model.llm.repository_code_quality.common.rules_input_content import contextual_character_findings, input_content_findings, input_content_review_findings
-from dingo.model.llm.repository_code_quality.common.rules_language_consistency import language_consistency_findings, language_consistency_review_findings
-from dingo.model.llm.repository_code_quality.common.rules_license import license_candidates, license_findings, license_review_findings
+from dingo.model.llm.repository_code_quality.common.rules_input_content import contextual_character_findings, contextual_format_character_candidates, input_content_findings
+from dingo.model.llm.repository_code_quality.common.rules_language_consistency import language_consistency_candidates, language_consistency_findings
+from dingo.model.llm.repository_code_quality.common.rules_license import license_candidates, license_findings
 from dingo.model.llm.repository_code_quality.common.rules_malware import reverse_shell_candidates, reverse_shell_rule_findings
-from dingo.model.llm.repository_code_quality.common.rules_placeholder_implementation import placeholder_implementation_findings, placeholder_implementation_review_findings
+from dingo.model.llm.repository_code_quality.common.rules_placeholder_implementation import placeholder_confirmed_label, placeholder_implementation_candidates, placeholder_implementation_findings
 
 
 def repository_data(content, **kwargs):
@@ -87,32 +94,57 @@ def test_contextual_character_exemptions_avoid_false_positives():
     assert "Effectiveness.Contextual_Character_Anomaly" not in {item["label"] for item in abap_comment}
 
 
-def test_contextual_format_character_review_is_reported_without_hard_gate():
-    data = Data(
-        content="// summary with zero\u200bwidth marker\nint main() { return 0; }\n",
-        language="cpp",
-        file_name="main.cpp",
-    )
+AMBIGUOUS_FORMAT_CONTENT = "// summary with zero\u200bwidth marker\nint main() { return 0; }\n"
+
+
+def test_contextual_format_characters_become_model_candidates():
+    data = Data(content=AMBIGUOUS_FORMAT_CONTENT, language="cpp", file_name="main.cpp")
+    # Neither a hard rule finding nor a report-only label: the model decides.
     assert input_content_findings(data) == []
-    review = input_content_review_findings(data)
-    assert [item["label"] for item in review] == ["Effectiveness.Contextual_Format_Character_Review"]
-    assert "count=1" in review[0]["reason"]
+    assert contextual_character_findings(data) == []
+    candidates = contextual_format_character_candidates(data)
+    assert len(candidates) == 1
+    assert candidates[0]["codepoint"] == "U+200B"
+    assert candidates[0]["name"] == "ZERO WIDTH SPACE"
+    assert candidates[0]["context"] == "comment"
+    assert (candidates[0]["line"], candidates[0]["column"]) == (1, 21)
+    # Invisible characters are rendered so the model can see them.
+    assert "<U+200B>" in candidates[0]["line_text"]
+    assert "\u200b" not in candidates[0]["line_text"]
 
 
-def test_pipeline_surfaces_contextual_review_finding_without_hard_gate(monkeypatch):
+def test_pipeline_reports_ambiguous_format_character_only_when_the_model_confirms(monkeypatch):
     def fake_stage(cls, evaluator, input_data, config):
-        return EvalDetail(metric=evaluator.__name__, status=False, label=["QUALITY_GOOD"], reason=["reviewed"])
+        if evaluator is LLMRepositoryFormatCharacterReview:
+            return EvalDetail(
+                metric=evaluator.__name__, status=True, score=0,
+                label=["Effectiveness.Contextual_Character_Anomaly"],
+                reason=["zero-width space inside an identifier"],
+            )
+        return reviewed(evaluator)
 
     monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
-    data = repository_data(
-        "// summary with zero\u200bwidth marker\nint main() { return 0; }\n",
-        language="cpp",
-        file_name="main.cpp",
+    result = LLMRepositoryCodeQualityPipelineV2.eval(
+        repository_data(AMBIGUOUS_FORMAT_CONTENT, language="cpp", file_name="main.cpp")
     )
-    result = LLMRepositoryCodeQualityPipelineV2.eval(data)
     assert result.applicable
-    assert result.label == ["Effectiveness.Contextual_Format_Character_Review"]
+    assert result.label == ["Effectiveness.Contextual_Character_Anomaly"]
+    assert "zero-width space inside an identifier" in result.reason[0]
+    assert "U+200B" in result.reason[0]
     assert result.score == 0
+
+
+def test_pipeline_drops_ambiguous_format_character_the_model_rejects(monkeypatch):
+    monkeypatch.setattr(
+        LLMRepositoryCodeQualityPipelineV2, "_run_stage",
+        classmethod(lambda cls, evaluator, input_data, config: reviewed(evaluator)),
+    )
+    result = LLMRepositoryCodeQualityPipelineV2.eval(
+        repository_data(AMBIGUOUS_FORMAT_CONTENT, language="cpp", file_name="main.cpp")
+    )
+    assert result.applicable
+    assert result.label == ["QUALITY_GOOD"]
+    assert result.score == 1
 
 
 APACHE_HEADER = (
@@ -133,12 +165,17 @@ def test_language_consistency_flags_confirmed_mismatch_only():
     mismatch = language_consistency_findings(repository_data(java, language="python", file_name="Foo.java"))
     assert [item["label"] for item in mismatch] == ["Effectiveness.Language_Content_Mismatch"]
     assert language_consistency_findings(repository_data(java, language="java", file_name="Foo.java")) == []
-    review = language_consistency_review_findings(repository_data("prose only\n", language="python", file_name="notes.md"))
-    assert [item["label"] for item in review] == ["Effectiveness.Language_Mismatch_Review"]
+    candidates = language_consistency_candidates(
+        repository_data("prose only\n", language="python", file_name="notes.md")
+    )
+    assert len(candidates) == 1
+    assert candidates[0]["declared_language"] == "python"
+    assert "document container" in candidates[0]["audit_reason"]
+    assert candidates[0]["excerpts"]["head"].startswith("prose only")
 
     sql = "SELECT a, b FROM t WHERE c = 1;\nCREATE TABLE x (id INT);\n"
     assert language_consistency_findings(repository_data(sql, language="TSQL", file_name="q.sql")) == []
-    assert language_consistency_review_findings(repository_data(sql, language="TSQL", file_name="q.sql")) == []
+    assert language_consistency_candidates(repository_data(sql, language="TSQL", file_name="q.sql")) == []
 
 
 def test_archive_and_rcs_artifacts_are_flagged():
@@ -166,7 +203,13 @@ def test_placeholder_implementations_split_todo_and_not_implemented():
 
     abstract = "class BaseWorker:\n    def process(self, item):\n        raise NotImplementedError\n"
     assert placeholder_implementation_findings(repository_data(abstract, file_name="worker.py")) == []
-    assert placeholder_implementation_review_findings(repository_data(abstract, file_name="worker.py"))
+    candidates = placeholder_implementation_candidates(repository_data(abstract, file_name="worker.py"))
+    assert len(candidates) == 1
+    assert candidates[0]["reason_code"] == "unconditional_not_implemented"
+    assert candidates[0]["review_context"] == "abstract_python_contract"
+    # The rule keeps the taxonomy: the model only says yes or no.
+    assert placeholder_confirmed_label(candidates[0]) == "Effectiveness.NotImplemented_Placeholder"
+    assert "class BaseWorker" in candidates[0]["declaration"]
 
 
 def test_reverse_shell_combinations_match_yara_condition():
@@ -306,59 +349,76 @@ def test_license_document_candidates_cover_the_whole_file():
     unrecognised = repository_data("Project licence terms.\n", language="text", file_meta={"file_path": "repo/COPYING.txt"})
     candidate = license_candidates(unrecognised)[0]
     assert candidate["families"] == ["LICENSE_FILE"]
-    assert license_review_findings(unrecognised) == []
+    assert candidate["reference_only"] is False
 
 
-def test_non_license_shapes_stay_silent_or_go_to_review():
+def test_non_license_shapes_stay_silent_or_become_model_candidates():
     copyright_only = repository_data(
         "/* Copyright (C) 2014 The Android Open Source Project. All rights reserved. */\npackage x;\n",
         file_name="A.java",
     )
     assert license_findings(copyright_only) == []
-    assert license_review_findings(copyright_only) == []
+    assert license_candidates(copyright_only) == []
 
     restrictive = repository_data(
         "/* Confidential. No license is granted. May not be copied. */\npackage x;\n",
         file_name="A.java",
     )
     assert license_findings(restrictive) == []
-    assert license_review_findings(restrictive) == []
+    assert license_candidates(restrictive) == []
 
     reference = repository_data("// See the LICENSE file for details.\npackage x;\n", file_name="A.java")
     assert license_findings(reference) == []
-    assert [item["label"] for item in license_review_findings(reference)] == ["Security.License_Reference_Review"]
+    candidate = license_candidates(reference)[0]
+    assert candidate["reference_only"] is True
+    assert candidate["families"] == ["LICENSE_REFERENCE"]
+    assert "See the LICENSE file" in candidate["matched"]
 
     tag = repository_data("# license: MIT\nprint(1)\n", file_name="m.py")
-    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Review"]
+    assert license_candidates(tag)[0]["reference_only"] is True
 
     trap = repository_data(
         "class LicenseManager:\n    def validate_license(self, plate):\n        return bool(plate)\n",
         file_name="license_manager.py",
     )
     assert license_findings(trap) == []
-    assert license_review_findings(trap) == []
+    assert license_candidates(trap) == []
 
 
-def test_license_url_tag_is_review_not_cleaning_target():
+def test_license_url_tag_is_a_model_candidate_not_a_cleaning_target():
     tag = repository_data(
         '{\n  "name": "place",\n  "license": "http://creativecommons.org/licenses/by-sa/4.0/"\n}\n',
         file_name="148044.json",
     )
     assert license_findings(tag) == []
-    assert [item["label"] for item in license_review_findings(tag)] == ["Security.License_Reference_Review"]
+    candidate = license_candidates(tag)[0]
+    assert candidate["reference_only"] is True
+    assert "creativecommons.org" in candidate["matched"]
+
+
+def test_granting_statement_without_family_signature_is_a_candidate():
+    granted = repository_data(
+        "// This file is released under the MIT license.\nint main() { return 0; }\n",
+        language="cpp", file_name="main.cpp",
+    )
+    candidate = license_candidates(granted)[0]
+    assert candidate["reference_only"] is True
+    assert "released under the MIT license" in candidate["matched"]
+    # No family signature, so the deterministic verdict stays silent.
+    assert license_findings(granted) == []
 
 
 def test_language_adjustments_silence_dialect_and_suffix_collisions():
     sql = "SELECT a, b FROM t WHERE c = 1;\nCREATE TABLE x (id INT);\n"
     assert language_consistency_findings(repository_data(sql, language="PLpgSQL", file_name="m.sql")) == []
-    assert language_consistency_review_findings(repository_data(sql, language="PLpgSQL", file_name="m.sql")) == []
+    assert language_consistency_candidates(repository_data(sql, language="PLpgSQL", file_name="m.sql")) == []
 
     cmake = "cmake_minimum_required(VERSION 3.17)\nproject(foo LANGUAGES CXX)\n"
-    assert language_consistency_review_findings(repository_data(cmake, language="CMake", file_name="CMakeLists.txt")) == []
+    assert language_consistency_candidates(repository_data(cmake, language="CMake", file_name="CMakeLists.txt")) == []
 
     jsx_only = "function openNav() {\n  return 1;\n}\nconst menu = 2;\n"
-    assert language_consistency_review_findings(repository_data(jsx_only, language="JavaScript", file_name="nav.js")) == []
-    assert language_consistency_review_findings(repository_data(jsx_only, language="TSX", file_name="nav.tsx")) == []
+    assert language_consistency_candidates(repository_data(jsx_only, language="JavaScript", file_name="nav.js")) == []
+    assert language_consistency_candidates(repository_data(jsx_only, language="TSX", file_name="nav.tsx")) == []
 
 
 REVERSE_SHELL_SCRIPT = (
@@ -421,9 +481,9 @@ def test_pipeline_drops_candidates_the_model_rejects(monkeypatch):
     def fake_stage(cls, evaluator, input_data, config):
         if evaluator is LLMRepositoryLicenseReview:
             return EvalDetail(
-                metric=evaluator.__name__, status=True, score=0,
-                label=["Security.License_Reference_Review"],
-                reason=["License wording is not a strippable header block: CVRF legal note."],
+                metric=evaluator.__name__, status=False, score=1,
+                label=["QUALITY_GOOD"],
+                reason=["CVRF legal note is payload, not a strippable file header."],
             )
         return reviewed(evaluator)
 
@@ -438,7 +498,8 @@ def test_pipeline_drops_candidates_the_model_rejects(monkeypatch):
     assert license_candidates(data)
     result = LLMRepositoryCodeQualityPipelineV2.eval(data)
     assert "Security.License_Header" not in result.label
-    assert "Security.License_Reference_Review" in result.label
+    # A rejected candidate is dropped entirely: no report-only fallback label.
+    assert not any("License" in label for label in result.label)
 
     shell_data = repository_data(REVERSE_SHELL_SCRIPT, language="sh", file_name="test_helper.sh")
     shell_result = LLMRepositoryCodeQualityPipelineV2.eval(shell_data)
@@ -463,15 +524,11 @@ def test_pipeline_keeps_rule_verdict_when_confirmation_stage_fails(monkeypatch):
 
 V2_ONLY_LABELS = {
     "Effectiveness.Contextual_Character_Anomaly",
-    "Effectiveness.Contextual_Format_Character_Review",
     "Effectiveness.Archive_Artifact",
     "Effectiveness.Language_Content_Mismatch",
-    "Effectiveness.Language_Mismatch_Review",
     "Effectiveness.Todo_Empty_Implementation",
     "Effectiveness.NotImplemented_Placeholder",
-    "Effectiveness.Placeholder_Implementation_Review",
     "Security.License_Header",
-    "Security.License_Reference_Review",
     "Security.Reverse_Shell",
     "Security.ClamAV_Detection",
 }
@@ -543,3 +600,120 @@ def test_v2_hard_gates_contextual_characters_before_any_stage(monkeypatch):
     assert called == []
     assert result.label == ["Effectiveness.Contextual_Character_Anomaly"]
     assert result.score == 0
+
+
+ABSTRACT_STUB = "class BaseWorker:\n    def process(self, item):\n        raise NotImplementedError\n"
+# Long enough to clear the minimum-length hard gate, so only the language verdict shows.
+DOCUMENT_CONTAINER_CONTENT = "prose only content that clears the minimum length gate for this record\n"
+
+
+def test_pipeline_confirms_language_mismatch_through_the_model(monkeypatch):
+    seen = {}
+
+    def fake_stage(cls, evaluator, input_data, config):
+        if evaluator is LLMRepositoryLanguageReview:
+            seen["candidates"] = getattr(input_data, "repository_language_candidates")
+            return EvalDetail(
+                metric=evaluator.__name__, status=True, score=0,
+                label=["Effectiveness.Language_Content_Mismatch"],
+                reason=["the record is prose in a document container, not Python"],
+            )
+        return reviewed(evaluator)
+
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
+    result = LLMRepositoryCodeQualityPipelineV2.eval(
+        repository_data(DOCUMENT_CONTAINER_CONTENT, language="python", file_name="notes.md")
+    )
+    assert seen["candidates"][0]["declared_language"] == "python"
+    assert "Effectiveness.Language_Content_Mismatch" in result.label
+    reason = result.reason[result.label.index("Effectiveness.Language_Content_Mismatch")]
+    assert "declared language 'python'" in reason
+
+
+def test_pipeline_drops_language_candidate_the_model_rejects(monkeypatch):
+    monkeypatch.setattr(
+        LLMRepositoryCodeQualityPipelineV2, "_run_stage",
+        classmethod(lambda cls, evaluator, input_data, config: reviewed(evaluator)),
+    )
+    result = LLMRepositoryCodeQualityPipelineV2.eval(
+        repository_data(DOCUMENT_CONTAINER_CONTENT, language="python", file_name="notes.md")
+    )
+    assert "Effectiveness.Language_Content_Mismatch" not in result.label
+    assert result.label == ["QUALITY_GOOD"]
+
+
+def test_pipeline_maps_confirmed_placeholder_to_the_rule_label(monkeypatch):
+    def fake_stage(cls, evaluator, input_data, config):
+        if evaluator is LLMRepositoryPlaceholderReview:
+            return EvalDetail(
+                metric=evaluator.__name__, status=True, score=0,
+                label=["Effectiveness.Placeholder_Implementation"],
+                reason=["concrete class ships an unfinished override"],
+            )
+        return reviewed(evaluator)
+
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
+    result = LLMRepositoryCodeQualityPipelineV2.eval(repository_data(ABSTRACT_STUB, file_name="worker.py"))
+    # The interim stage label never reaches the report; the rule owns the taxonomy.
+    assert result.label == ["Effectiveness.NotImplemented_Placeholder"]
+    assert "class=BaseWorker" in result.reason[0]
+
+
+def test_pipeline_drops_placeholder_the_model_explains_by_contract(monkeypatch):
+    monkeypatch.setattr(
+        LLMRepositoryCodeQualityPipelineV2, "_run_stage",
+        classmethod(lambda cls, evaluator, input_data, config: reviewed(evaluator)),
+    )
+    result = LLMRepositoryCodeQualityPipelineV2.eval(repository_data(ABSTRACT_STUB, file_name="worker.py"))
+    assert result.label == ["QUALITY_GOOD"]
+
+
+def test_reference_only_license_candidate_does_not_fail_open(monkeypatch):
+    def fake_stage(cls, evaluator, input_data, config):
+        if evaluator is LLMRepositoryLicenseReview:
+            return execution_error(evaluator.__name__, "ConvertJsonError")
+        return reviewed(evaluator)
+
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
+    data = repository_data("// See the LICENSE file for details.\npackage x;\n", language="java", file_name="A.java")
+    assert license_candidates(data)[0]["reference_only"] is True
+    result = LLMRepositoryCodeQualityPipelineV2.eval(data)
+    assert "Security.License_Header" not in result.label
+    assert "REVIEW_EXECUTION_ERROR.license" in result.label
+    assert result.applicable is False
+
+
+def test_ambiguous_stage_failure_reports_no_confirmed_label(monkeypatch):
+    ambiguous = (
+        LLMRepositoryFormatCharacterReview,
+        LLMRepositoryLanguageReview,
+        LLMRepositoryPlaceholderReview,
+    )
+
+    def fake_stage(cls, evaluator, input_data, config):
+        if evaluator in ambiguous:
+            return execution_error(evaluator.__name__, "ConvertJsonError")
+        return reviewed(evaluator)
+
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
+    result = LLMRepositoryCodeQualityPipelineV2.eval(
+        repository_data(AMBIGUOUS_FORMAT_CONTENT, language="cpp", file_name="main.cpp")
+    )
+    assert "REVIEW_EXECUTION_ERROR.format_character" in result.label
+    assert "Effectiveness.Contextual_Character_Anomaly" not in result.label
+    assert result.applicable is False
+    assert result.score is None
+
+
+def test_v2_sources_define_no_report_only_labels():
+    """No suspected tier survives: ambiguous verdicts are model-adjudicated or silent."""
+    from dingo.model.llm.repository_code_quality import common
+
+    package_root = Path(common.__file__).resolve().parent.parent
+    offenders = [
+        f"{path.name}:{number}"
+        for path in sorted(package_root.rglob("*.py"))
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "_Suspected" in line or re.search(r'"[A-Za-z]+\.[A-Za-z_]+_Review"', line)
+    ]
+    assert offenders == []

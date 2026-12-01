@@ -47,6 +47,15 @@ PLACEHOLDER_RETURN_RE = re.compile(
     r"^return\s+(?:null|0(?:\.0+)?|false|true|\"\"|''|default(?:\s*\([^)]*\))?)\s*;?$",
     re.IGNORECASE,
 )
+# The rule owns the taxonomy; the model only decides whether the stub is a defect.
+PLACEHOLDER_LABELS = {
+    "unconditional_not_implemented": "Effectiveness.NotImplemented_Placeholder",
+    "empty_method_with_placeholder": "Effectiveness.Todo_Empty_Implementation",
+    "placeholder_return": "Effectiveness.Todo_Empty_Implementation",
+}
+_PLACEHOLDER_DECLARATION_CHARS = 600
+_PLACEHOLDER_HEAD_CHARS = 1500
+_PLACEHOLDER_CONTEXT_BEFORE_CHARS = 200
 
 
 def _path_values(data: Any) -> list[str]:
@@ -143,9 +152,32 @@ def _template_review_context(content_head: str, method_name: str) -> str | None:
     return None
 
 
+def _placeholder_detail(
+    content_head: str, reason_code: str, declaration: str,
+    symbol: str, review_context: str | None,
+) -> dict[str, Any]:
+    """Bounded adjudication payload: the stub plus the contract context around it."""
+    return {
+        "reason_code": reason_code,
+        "symbol": symbol,
+        "review_context": review_context,
+        "declaration": declaration[:_PLACEHOLDER_DECLARATION_CHARS],
+        "file_head": content_head[:_PLACEHOLDER_HEAD_CHARS],
+    }
+
+
+def _python_context_window(python_content: str, body: str) -> str:
+    """Recover the def/class lines the body iterator does not carry."""
+    position = python_content.find(body)
+    if position < 0:
+        return body
+    start = max(0, position - _PLACEHOLDER_CONTEXT_BEFORE_CHARS)
+    return python_content[start:position + len(body)]
+
+
 def _placeholder_decision(
     content: str, content_head: str, paths: Sequence[str] = ()
-) -> tuple[str, str] | None:
+) -> tuple[str, str, dict[str, Any]] | None:
     if _is_nonproduction_code_path(paths):
         return None
     if not any(pattern.search(content_head) for pattern in TEMPLATE_CONTENT_PATTERNS):
@@ -155,19 +187,27 @@ def _placeholder_decision(
         method_name = match.group("name")
         body = match.group("body")
         executable = _strip_method_comments(body)
-        reason = None
+        reason_code = None
         if UNCONDITIONAL_NOT_IMPLEMENTED_RE.fullmatch(executable):
-            reason = "unconditional_not_implemented"
+            reason_code = "unconditional_not_implemented"
         elif PLACEHOLDER_MARKER_RE.search(body):
             if not executable:
-                reason = "empty_method_with_placeholder"
+                reason_code = "empty_method_with_placeholder"
             elif PLACEHOLDER_RETURN_RE.fullmatch(executable):
-                reason = "placeholder_return"
-        if reason:
+                reason_code = "placeholder_return"
+        if reason_code:
             review_context = _template_review_context(content_head, method_name)
+            detail = _placeholder_detail(
+                content_head, reason_code, match.group(0),
+                f"method={method_name}", review_context,
+            )
             if review_context:
-                return "review", f"{reason}, context={review_context}, method={method_name}"
-            return "fail", f"{reason}, method={method_name}"
+                return (
+                    "review",
+                    f"{reason_code}, context={review_context}, method={method_name}",
+                    detail,
+                )
+            return "fail", f"{reason_code}, method={method_name}", detail
 
     python_content = content[:50_000]
     local_python_bases = _python_classes_with_local_subclasses(python_content)
@@ -182,30 +222,52 @@ def _placeholder_decision(
                 re.IGNORECASE,
             )
         )
+        window = _python_context_window(python_content, body)
         if re.fullmatch(r"raise\s+NotImplementedError(?:\s*\([^\n]*\))?", executable, re.IGNORECASE):
+            detail = _placeholder_detail(
+                content_head, "unconditional_not_implemented", window,
+                f"class={class_name}", "abstract_python_contract" if (
+                    ABSTRACT_OR_INTERFACE_RE.search(content_head) or extension_contract
+                ) else None,
+            )
             if ABSTRACT_OR_INTERFACE_RE.search(content_head) or extension_contract:
                 return (
                     "review",
                     f"unconditional_not_implemented, context=abstract_python_contract, class={class_name}",
+                    detail,
                 )
-            return "fail", f"unconditional_not_implemented, class={class_name}"
+            return "fail", f"unconditional_not_implemented, class={class_name}", detail
         if PLACEHOLDER_MARKER_RE.search(body) and re.fullmatch(
             r"(?:pass|return\s+(?:None|0|False|True|\"\"|''))", executable, re.IGNORECASE
         ):
+            detail = _placeholder_detail(
+                content_head, "placeholder_return", window,
+                f"class={class_name}", "abstract_python_contract" if (
+                    ABSTRACT_OR_INTERFACE_RE.search(content_head) or extension_contract
+                ) else None,
+            )
             if ABSTRACT_OR_INTERFACE_RE.search(content_head) or extension_contract:
                 return (
                     "review",
                     f"placeholder_return, context=abstract_python_contract, class={class_name}",
+                    detail,
                 )
-            return "fail", f"placeholder_return, class={class_name}"
+            return "fail", f"placeholder_return, class={class_name}", detail
     return None
 
 
-def _decision(data: Any) -> tuple[str, str] | None:
+def _decision(data: Any) -> tuple[str, str, dict[str, Any]] | None:
     content = getattr(data, "content", None)
     if not isinstance(content, str):
         return None
     return _placeholder_decision(content, content[:8000], _path_values(data))
+
+
+def placeholder_confirmed_label(candidate: dict[str, Any]) -> str:
+    """Public label for a placeholder defect; the rule owns the taxonomy, not the model."""
+    return PLACEHOLDER_LABELS.get(
+        candidate.get("reason_code"), "Effectiveness.Todo_Empty_Implementation"
+    )
 
 
 def placeholder_implementation_findings(data: Any) -> list[dict[str, str]]:
@@ -213,24 +275,23 @@ def placeholder_implementation_findings(data: Any) -> list[dict[str, str]]:
     decision = _decision(data)
     if not decision or decision[0] != "fail":
         return []
-    _, reason = decision
-    if reason.startswith("unconditional_not_implemented"):
-        label = "NotImplemented_Placeholder"
-    else:
-        label = "Todo_Empty_Implementation"
+    _, reason, detail = decision
     return [{
-        "label": f"Effectiveness.{label}",
+        "label": placeholder_confirmed_label(detail),
         "reason": f"Placeholder implementation without real logic: {reason}.",
     }]
 
 
-def placeholder_implementation_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings when an abstract/extension contract explains the stub."""
+def placeholder_implementation_candidates(data: Any) -> list[dict[str, Any]]:
+    """Ambiguous stubs for model adjudication; never a deterministic label.
+
+    Only the ``review`` branch of ``_placeholder_decision`` is forwarded, i.e. stubs
+    whose file declares an abstract, interface, extension-point, one-way-converter or
+    optional-callback contract. ``LLMRepositoryPlaceholderReview`` decides, and the
+    confirmed label comes from ``placeholder_confirmed_finding``.
+    """
     decision = _decision(data)
     if not decision or decision[0] != "review":
         return []
-    _, reason = decision
-    return [{
-        "label": "Effectiveness.Placeholder_Implementation_Review",
-        "reason": f"Placeholder implementation matches an abstract or extension contract: {reason}.",
-    }]
+    _, reason, detail = decision
+    return [{**detail, "audit_reason": reason, "summary": reason}]

@@ -75,7 +75,8 @@ class ResultInfo(BaseModel):
         except json.JSONDecodeError:
             try:
                 parsed = ast.literal_eval(text)
-            except (ValueError, SyntaxError):
+            except (ValueError, SyntaxError, TypeError):
+                # TypeError: set-of-set literals like "{{'a'},{'b'}}" fail at set construction
                 return value
         if isinstance(parsed, (dict, list, tuple, set)):
             return cls._normalize_value(parsed)

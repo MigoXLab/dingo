@@ -7,6 +7,7 @@ from typing import Callable, Dict, Union
 from dingo.config import InputArgs
 from dingo.data.converter.base import BaseConverter
 from dingo.io import Data
+from dingo.model.rule.repository_code_quality.rules import validate_records as validator
 
 DERIVED_DUPLICATE_FIELD = "repository_duplicate_findings"
 
@@ -21,6 +22,9 @@ class RepositoryCodeJsonlConverter(BaseConverter):
     ``repository_duplicate_findings``; Dingo only auto-strips derived fields
     for ms-swift outputs, so flagged records keep the field in saved raw_data
     as duplicate provenance.
+
+    Duplicate findings are included in Dingo's standard per-record results and
+    summary label counts.
     """
 
     @classmethod
@@ -30,11 +34,32 @@ class RepositoryCodeJsonlConverter(BaseConverter):
         index = RepositoryDuplicateIndex()
         sequence = 0
 
-        def _convert(raw: Union[str, Dict]):
+        def _convert(raw: Union[str, bytes, Dict]):
             nonlocal sequence
             sequence += 1
-            record = json.loads(raw) if isinstance(raw, str) else raw
+            invalid_utf8 = False
+            if isinstance(raw, bytes):
+                raw, invalid_utf8 = validator.decode_utf8_line(raw)
+            if isinstance(raw, str):
+                try:
+                    record = json.loads(raw)
+                except json.JSONDecodeError as exc:
+                    issues = [{"code": "invalid_json", "reason": str(exc)}]
+                    if invalid_utf8:
+                        issues.insert(0, {"code": "invalid_utf8", "reason": "Input line contained undecodable bytes."})
+                    return Data(repository_input_issues=issues, content=None)
+            else:
+                record = raw
+            if not isinstance(record, dict):
+                issues = [{"code": "schema_not_object", "reason": f"got {validator.type_names(record)}"}]
+                if invalid_utf8:
+                    issues.insert(0, {"code": "invalid_utf8", "reason": "Input line contained undecodable bytes."})
+                return Data(repository_input_issues=issues, content=None)
             data = Data(**record)
+            if invalid_utf8:
+                setattr(data, "repository_input_issues", [{
+                    "code": "invalid_utf8", "reason": "Input line contained undecodable bytes."
+                }])
             findings = index.annotate(data, record_reference(data, f"record-{sequence}"))
             if findings:
                 setattr(data, DERIVED_DUPLICATE_FIELD, findings)

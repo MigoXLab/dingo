@@ -1,4 +1,4 @@
-"""Main repository QC policy stays separate from Dingo's extended pipeline."""
+"""V3 pipeline: the code_validator main-QC decision policy and its rule adapter."""
 
 from types import SimpleNamespace
 
@@ -10,7 +10,7 @@ from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.repository_code_quality.common.llm_repository_candidate_review import LLMRepositoryCandidateReview
 from dingo.model.llm.repository_code_quality.common.main_qc_model_policy import DIMENSIONS
 from dingo.model.llm.repository_code_quality.common.rules_similarity import RepositoryDuplicateIndex
-from dingo.model.llm.repository_code_quality.llm_repository_code_validator_pipeline import EXCLUDED_CODES, REVIEWABLE_CODES, LLMRepositoryCodeValidatorPipeline, _replay_findings, _review_selected
+from dingo.model.llm.repository_code_quality.llm_repository_code_quality_pipeline_v3 import EXCLUDED_CODES, REVIEWABLE_CODES, LLMRepositoryCodeQualityPipelineV3, _replay_findings, _review_selected
 from dingo.model.rule.repository_code_quality import rule_code_validator as adapter
 from dingo.model.rule.repository_code_quality.rule_code_validator import RuleRepositoryCodeValidator
 
@@ -66,7 +66,7 @@ def test_pipeline_registered():
     from dingo.model import Model
 
     Model.load_model()
-    assert Model.llm_name_map["LLMRepositoryCodeValidatorPipeline"] is LLMRepositoryCodeValidatorPipeline
+    assert Model.llm_name_map["LLMRepositoryCodeQualityPipelineV3"] is LLMRepositoryCodeQualityPipelineV3
 
 
 def test_candidate_prompt_uses_main_qc_criteria_and_evidence_window():
@@ -102,11 +102,11 @@ def test_pipeline_replays_overturn_and_escalation_without_extra_rules(monkeypatc
 
     monkeypatch.setattr(RuleRepositoryCodeValidator, "eval", classmethod(rule_eval))
     monkeypatch.setattr(LLMRepositoryCandidateReview, "eval", classmethod(model_eval))
-    monkeypatch.setattr(LLMRepositoryCodeValidatorPipeline, "dynamic_config", EvaluatorLLMArgs(
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV3, "dynamic_config", EvaluatorLLMArgs(
         key="test-key", api_url="http://localhost", model="test-model",
         clamav_enabled=False, gitleaks_enabled=False,
     ))
-    result = LLMRepositoryCodeValidatorPipeline.eval(Data(
+    result = LLMRepositoryCodeQualityPipelineV3.eval(Data(
         track_id="x", source="file://x", content="code", language="Python"))
     assert calls == ["secret_leak", "contact_pii"]
     assert result.status and result.statistics["failed_records"] == 1
@@ -216,12 +216,12 @@ def test_main_pipeline_reuses_business_dataset_scan(monkeypatch):
     config = EvaluatorLLMArgs(key="test", api_url="http://localhost", model="test",
                               clamav_enabled=True, gitleaks_enabled=True)
     args = InputArgs(evaluator=[{"fields": {}, "evals": [{
-        "name": "LLMRepositoryCodeValidatorPipeline", "config": config.model_dump(),
+        "name": "LLMRepositoryCodeQualityPipelineV3", "config": config.model_dump(),
     }]}])
     record = Data(track_id="x", source="file://x", content="code", language="Python")
     RepositoryCodeScanMixin._scan_batch(SimpleNamespace(input_args=args), [record])
-    monkeypatch.setattr(LLMRepositoryCodeValidatorPipeline, "dynamic_config", config)
-    result = LLMRepositoryCodeValidatorPipeline.eval(record)
+    monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV3, "dynamic_config", config)
+    result = LLMRepositoryCodeQualityPipelineV3.eval(record)
     assert calls == ["clamav", "gitleaks"]
     assert result.verdict == "pass"
 
@@ -244,7 +244,7 @@ def test_scanner_enabled_but_unavailable_fails_fast(monkeypatch):
     config = EvaluatorLLMArgs(key="test", api_url="http://localhost", model="test",
                               clamav_enabled=True, gitleaks_enabled=True)
     args = InputArgs(evaluator=[{"fields": {}, "evals": [{
-        "name": "LLMRepositoryCodeValidatorPipeline", "config": config.model_dump(),
+        "name": "LLMRepositoryCodeQualityPipelineV3", "config": config.model_dump(),
     }]}])
     record = Data(track_id="x", source="file://x", content="code", language="Python")
     with pytest.raises(RuntimeError, match="clamav scanner enabled but unavailable"):

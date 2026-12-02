@@ -79,6 +79,8 @@ def test_local_executor_surfaces_cross_record_duplicates_and_keeps_provenance(tm
                             "key": "test-key",
                             "api_url": "https://example.invalid/v1",
                             "model": "test-model",
+                            "clamav_enabled": False,
+                            "gitleaks_enabled": False,
                         },
                     }
                 ],

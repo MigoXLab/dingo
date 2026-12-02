@@ -31,12 +31,12 @@ class RepositoryCodeScanMixin:
         for evaluator in self.input_args.evaluator:
             for item in evaluator.evals:
                 if item.name not in {"RuleRepositoryCodeValidator", "LLMRepositoryCodeQualityPipeline",
-                                     "LLMRepositoryCodeValidatorPipeline"}:
+                                     "LLMRepositoryCodeQualityPipelineV3"}:
                     continue
                 config = item.config
                 for name in ("clamav", "gitleaks"):
                     enabled = getattr(config, f"{name}_enabled", item.name in {
-                        "LLMRepositoryCodeQualityPipeline", "LLMRepositoryCodeValidatorPipeline"})
+                        "LLMRepositoryCodeQualityPipeline", "LLMRepositoryCodeQualityPipelineV3"})
                     if not enabled:
                         continue
                     timeout = getattr(config, f"{name}_timeout", 600 if name == "clamav" else 300)

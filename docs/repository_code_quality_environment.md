@@ -1,6 +1,6 @@
 # 仓库代码质检环境部署
 
-本文对应 Dingo 的 `RuleRepositoryCodeValidator` 和 `LLMRepositoryCodeQualityPipeline`，当前示例使用单机 `LocalExecutor`。评估流程与配置见 [仓库代码质检](repository_code_quality.md)；这里仅说明运行主机要准备的依赖及验收方法。
+本文对应 Dingo 的 `RuleRepositoryCodeValidator` / `LLMRepositoryCodeQualityPipeline`（V1）/ `LLMRepositoryCodeQualityPipelineV3`（主质检），当前示例使用单机 `LocalExecutor`。评估流程与配置见 [仓库代码质检](repository_code_quality.md)；这里仅说明运行主机要准备的依赖及验收方法。
 
 ## Python 主环境
 

@@ -48,7 +48,7 @@ EvalDetail 和 SummaryModel；检测代码位于仓库代码业务模块。
 语法未评 78。批量扫描迁入 `repository_local` 业务数据集后再次全量对拍，
 逐条问题码与失败判定仍均为 0 差异。此前用 Dingo 通用 `default` 组得到的
 63 条异常不代表此业务入口。
-`LLMRepositoryCodeValidatorPipeline` 是主质检候选复核入口；原有
+`LLMRepositoryCodeQualityPipelineV3` 是主质检候选复核入口；原有
 `LLMRepositoryCodeQualityPipeline` 仍有额外规则和不同的复核调度。
 两项目使用不同模型客户端与头部候选抽样实现，因此不能宣称模型终态逐条等价。
 Dingo 当前业务入口为单机，查重索引在内存；未接入上游 Spark 全局去重、SQLite

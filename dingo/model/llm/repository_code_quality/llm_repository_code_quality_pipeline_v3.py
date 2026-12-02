@@ -1,4 +1,4 @@
-"""Repository-code quality decisions using the code_validator rule policy."""
+"""Repository-code quality V3: the code_validator main-QC decision policy."""
 
 from __future__ import annotations
 import random
@@ -89,9 +89,18 @@ def _replay_findings(labels: list[str], reasons: list[str], verdicts: dict[str, 
     return failed, bool(review) and not failed, coverage
 
 
-@Model.llm_register("LLMRepositoryCodeValidatorPipeline")
-class LLMRepositoryCodeValidatorPipeline(BaseCodeEvaluation):
-    """Rule findings, selected LLM reviews, and three-pool replay in Dingo."""
+@Model.llm_register("LLMRepositoryCodeQualityPipelineV3")
+class LLMRepositoryCodeQualityPipelineV3(BaseCodeEvaluation):
+    """code_validator main-QC policy as repository pipeline version 3.
+
+    Following the repository's frozen-snapshot versioning (V1 initial entry,
+    V2 handover-line extension), V3 carries the code_validator main-QC decision
+    policy: rule-battery findings are the only candidate source, selected
+    review candidates go to the model, and fail/review/coverage dispositions
+    are replayed through three pools. It adds no Dingo-only advertisement,
+    security, or repetition rules, so verdicts stay aligned with the reference
+    implementation.
+    """
 
     prompt = LLMRepositoryCandidateReview.prompt
     _required_fields = [RequiredField.TRACK_ID, RequiredField.SOURCE,
@@ -109,7 +118,7 @@ class LLMRepositoryCodeValidatorPipeline(BaseCodeEvaluation):
         })
         rule_result = rule_runtime.eval(input_data)
         if not config.key or not config.api_url or not config.model:
-            raise ValueError("LLMRepositoryCodeValidatorPipeline requires key, api_url, and model")
+            raise ValueError("LLMRepositoryCodeQualityPipelineV3 requires key, api_url, and model")
         labels = list(rule_result.label or [])
         reasons = list(rule_result.reason or [])
         reviewed = 0

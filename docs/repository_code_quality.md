@@ -6,15 +6,16 @@ This is version 1 and is kept frozen: it never picks up checks added by later ve
 For the newer checks, select `LLMRepositoryCodeQualityPipelineV2`
 (see [repository_code_quality_v2.md](repository_code_quality_v2.md)).
 
-For the `code_validator` main QC decision policy, use
-`LLMRepositoryCodeValidatorPipeline` with `dataset.format=repository_code_jsonl`
+For the `code_validator` main QC decision policy, use version 3,
+`LLMRepositoryCodeQualityPipelineV3`, with `dataset.format=repository_code_jsonl`
 and `fields={}`. It runs the same repository rule battery, enables ClamAV and
 Gitleaks, selects review candidates by issue code (1% deterministic sampling
 for header findings), and replays fail/review/coverage dispositions. It does
 not add Dingo-only advertisement, security, or repetition rules. Supply the
 standard `key`, `api_url`, and `model` evaluator config; this model entry point
 rejects missing credentials instead of silently treating unreviewed candidates
-as final. The rule-only entry point is `RuleRepositoryCodeValidator`.
+as final. Like V1/V2, V3 is a version snapshot selected by evaluator name. The
+rule-only entry point is `RuleRepositoryCodeValidator`.
 Both use Dingo's packaged `rules/config/strict_schema.json` for the main QC
 field policy, so the reference project's checkout is not needed at runtime.
 For a rule-only run, copy
@@ -86,7 +87,8 @@ stand as failures without cross-check, matching the single-source
 arbitration policy.
 
 ClamAV and Gitleaks are integrated into the Dingo rule adapter. The full
-`LLMRepositoryCodeQualityPipeline` enables both by default; set
+`LLMRepositoryCodeQualityPipeline` (V1) and `LLMRepositoryCodeQualityPipelineV3`
+enable both by default; set
 `clamav_enabled=false` or `gitleaks_enabled=false` to disable one explicitly.
 The standalone rule evaluator leaves both disabled by default. An enabled but
 unavailable scanner (missing executable, failing capability probe) raises
@@ -248,8 +250,8 @@ identifiers).
 ## LocalExecutor entry point
 
 The pipeline runs through Dingo's standard `LocalExecutor`. Configure the
-`repository_code_jsonl` format and `LLMRepositoryCodeQualityPipeline` evaluator;
-both scanner switches default to true in this pipeline.
+`repository_code_jsonl` format and the chosen pipeline evaluator (V3 for the
+main-QC policy); both scanner switches default to true in V1 and V3.
 
 Use `--start-index` and `--end-index` for bounded smoke tests. Evaluator field mapping
 is intentionally empty so all repository metadata remains available to tokenization,

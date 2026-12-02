@@ -4,9 +4,10 @@ The input must be JSONL and each record must contain a string ``content``.
 Keep evaluator fields empty so repository metadata such as language, file_name,
 path, and track_id remains available to cross-record checks.
 
-Pick the pipeline version with ``--evaluator``: ``LLMRepositoryCodeQualityPipeline``
-(V1, default) or ``LLMRepositoryCodeQualityPipelineV2`` (adds contextual-character,
-artifact, language-consistency, placeholder, ClamAV, and model-confirmed license and
+Pick the pipeline version with ``--evaluator``: ``LLMRepositoryCodeQualityPipelineV3``
+(default; the code_validator main-QC decision policy, enables ClamAV/Gitleaks) or
+``LLMRepositoryCodeQualityPipelineV2`` (adds contextual-character, artifact,
+language-consistency, placeholder, ClamAV, and model-confirmed license and
 reverse-shell checks).
 """
 
@@ -19,7 +20,7 @@ from dingo.config import InputArgs
 from dingo.exec.local import LocalExecutor
 
 PIPELINE_VERSIONS = (
-    "LLMRepositoryCodeQualityPipeline",
+    "LLMRepositoryCodeQualityPipelineV3",
     "LLMRepositoryCodeQualityPipelineV2",
 )
 

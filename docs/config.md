@@ -87,7 +87,7 @@
 | `repository_code_jsonl` | 仓库代码 JSONL | 支持跨记录重复标注；推荐业务专属 `repository_local` / `repository_s3` 数据源以批量扫描 |
 
 仓库代码评估器 `RuleRepositoryCodeValidator` / `LLMRepositoryCodeQualityPipeline` /
-`LLMRepositoryCodeValidatorPipeline`
+`LLMRepositoryCodeQualityPipelineV3`
 通过现有 `evaluator[].evals[].config` 扩展字段读取扫描配置：
 
 | 字段 | 类型 | 默认值 | 说明 |
@@ -98,7 +98,7 @@
 | `gitleaks_executable` | str | gitleaks | 命令名或绝对路径 |
 | `clamav_timeout` | int | 600 | 单批扫描超时秒数，正整数 |
 | `gitleaks_timeout` | int | 300 | 单批扫描超时秒数，正整数 |
-| `header_sample_rate` | float | 0.01 | `LLMRepositoryCodeValidatorPipeline` 对头部噪声候选的模型复核比例，范围 0–1 |
+| `header_sample_rate` | float | 0.01 | `LLMRepositoryCodeQualityPipelineV3` 对头部噪声候选的模型复核比例，范围 0–1 |
 
 命令缺失或执行失败保留为未评估标签，不作为命中送模型。
 完整管线复用标准 `key` / `api_url` / `model` 配置；扫描字段不会进入模型请求。

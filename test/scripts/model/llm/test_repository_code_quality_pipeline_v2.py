@@ -23,7 +23,7 @@ from dingo.model.llm.repository_code_quality.common.llm_repository_placeholder_r
 from dingo.model.llm.repository_code_quality.common.rules_artifact import artifact_findings
 from dingo.model.llm.repository_code_quality.common.rules_input_content import contextual_character_findings, contextual_format_character_candidates, input_content_findings
 from dingo.model.llm.repository_code_quality.common.rules_language_consistency import language_consistency_candidates, language_consistency_findings
-from dingo.model.llm.repository_code_quality.common.rules_license import license_candidates, license_findings
+from dingo.model.llm.repository_code_quality.common.rules_license import HEAD_BYTE_LIMIT, license_candidates, license_findings, non_license_shapes
 from dingo.model.llm.repository_code_quality.common.rules_malware import reverse_shell_candidates, reverse_shell_rule_findings
 from dingo.model.llm.repository_code_quality.common.rules_placeholder_implementation import placeholder_confirmed_label, placeholder_implementation_candidates, placeholder_implementation_findings
 
@@ -244,14 +244,15 @@ def test_reverse_shell_candidates_are_bounded():
 def test_license_families_are_cleaning_targets():
     apache = license_findings(repository_data(APACHE_HEADER + "package x;\n", file_name="A.java"))
     assert [item["label"] for item in apache] == ["Security.License_Header"]
-    assert "APACHE_2_0" in apache[0]["reason"]
+    assert "APACHE" in apache[0]["reason"]
     assert "lines 1-9" in apache[0]["reason"]
+    assert "including embedded copyright lines" in apache[0]["reason"]
 
     mit = (
         "// Permission is hereby granted, free of charge, to any person obtaining a copy\n"
         "// of this software, to deal in the Software without restriction.\n"
     )
-    assert "MIT" in license_findings(repository_data(mit, file_name="m.py"))[0]["reason"]
+    assert "MIT" in license_findings(repository_data(mit, file_name="m.c"))[0]["reason"]
 
     spdx = license_findings(repository_data("/* SPDX-License-Identifier: MPL-2.0 */\nint x;\n", file_name="a.c"))
     assert "SPDX_IDENTIFIER" in spdx[0]["reason"]
@@ -259,17 +260,64 @@ def test_license_families_are_cleaning_targets():
     go_bsd = license_findings(repository_data(
         "// Use of this source code is governed by a BSD-style license that can be\n"
         "// found in the LICENSE file.\npackage main\n", file_name="main.go"))
-    assert "BSD_GO_STYLE" in go_bsd[0]["reason"]
+    assert "GO_GOVERNED_BY" in go_bsd[0]["reason"]
+
+    bsd = license_findings(repository_data(
+        "/*\n"
+        " * Redistribution and use in source and binary forms, with or without\n"
+        " * modification, are permitted provided that the following conditions are met:\n"
+        " */\nint x;\n", file_name="b.c"))
+    assert "BSD_CLAUSES" in bsd[0]["reason"]
 
     rust_dual = license_findings(repository_data(
-        "// Licensed under either of Apache License, Version 2.0 or MIT license at your option.\n",
-        file_name="lib.rs"))
+        "// Licensed under either of Apache License, Version 2.0 or MIT license at your option.\n"
+        "// This file may not be copied, modified, or distributed except according to those terms.\n"
+        "fn main() {}\n", language="rust", file_name="lib.rs"))
     assert "RUST_DUAL" in rust_dual[0]["reason"]
+    # Both lines of the dual-licence notice form one legal block.
+    assert "lines 1-2" in rust_dual[0]["reason"]
 
     cc = license_findings(repository_data(
-        "# This work is licensed under a Creative Commons Attribution 4.0 International License.\n",
-        file_name="doc.md"))
+        "# This work is licensed under a Creative Commons Attribution 4.0 International License.\n"
+        "value = 1\n", file_name="d.py"))
     assert "CREATIVE_COMMONS" in cc[0]["reason"]
+
+
+def test_public_license_family_and_short_notices_are_covered():
+    """The 18 families the annotation standard enumerates, in short and long form."""
+    cases = {
+        "MPL": ("# This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0\nvalue = 1\n", "m.py"),
+        "EPL": ("# Made available under the terms of the Eclipse Public License v2.0\nvalue = 1\n", "e.py"),
+        "CDDL": ("/* Subject to the terms of the Common Development and Distribution License. */\nint x;\n", "c.java"),
+        "WTFPL": ("// DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE\nint x;\n", "w.c"),
+        "ISC": ("/* Permission to use, copy, modify, and distribute this software for any\n"
+                " * purpose with or without fee is hereby granted.\n */\nint x;\n", "i.c"),
+        "ZLIB": ("/* Permission is granted to anyone to use this software for any purpose,\n"
+                 " * subject to the following restrictions:\n"
+                 " * 1. The origin of this software must not be misrepresented.\n */\nint x;\n", "z.c"),
+        "LGPL": ("// This library is free software; you can redistribute it and/or modify it\n"
+                 "// under the terms of the GNU Lesser General Public License as published by\n"
+                 "// the Free Software Foundation, version 2.1.\nint x;\n", "l.c"),
+        "AGPL": ("/* This program is free software: you can redistribute it and/or modify\n"
+                 " * it under the terms of the GNU Affero General Public License as published by\n"
+                 " * the Free Software Foundation, version 3.\n */\nint x;\n", "a.c"),
+        "BOOST": ("// Distributed under the Boost Software License, Version 1.0.\nint x;\n", "b.cpp"),
+        "PSF": ("# Python Software Foundation License\nvalue = 1\n", "p.py"),
+        "OFL": ("/* This Font Software is licensed under the SIL Open Font License, Version 1.1. */\nx = 1;\n", "f.css"),
+        "NCSA": ("// University of Illinois/NCSA Open Source License\nint x;\n", "n.c"),
+        "EUPL": ("// Licensed under the EUPL, Version 1.2 or later.\nint x;\n", "u.cpp"),
+        "UPL": ("# The Universal Permissive License (UPL), Version 1.0 applies\nvalue = 1\n", "o.py"),
+        "OSL": ("# This work is licensed under the Open Software License 3.0\nvalue = 1\n", "s.py"),
+        "CECILL": ("// This software is governed by the CeCILL license under French law\nint x;\n", "c.cpp"),
+        # The generic "<Name> Public License" catch-all for families nothing named above.
+        "PUBLIC_LICENSE": ("// This file is released under the terms of the Beer Public License.\nint x;\n", "p.c"),
+        "UNLICENSE": ("// This is free and unencumbered software released into the public domain.\nint x;\n", "d.c"),
+    }
+    for family, (header, file_name) in cases.items():
+        findings = license_findings(repository_data(header, file_name=file_name))
+        assert findings, family
+        assert family in findings[0]["reason"], family
+        assert findings[0]["label"] == "Security.License_Header", family
 
 
 def test_license_block_span_covers_every_comment_style():
@@ -285,9 +333,9 @@ def test_license_block_span_covers_every_comment_style():
     )
     candidate = license_candidates(repository_data(matlab, language="matlab", file_name="t.m"))[0]
     assert candidate["families"] == ["GPL"]
-    # The unrelated docstring above stays out of the cleaning span; only the
-    # separator comment line and the license text itself are absorbed.
-    assert (candidate["line_start"], candidate["line_end"]) == (4, 7)
+    # The unrelated docstring above stays out of the cleaning span; only the separator
+    # comment lines and the licence text itself are absorbed.
+    assert (candidate["line_start"], candidate["line_end"]) == (5, 7)
 
     php = (
         "<?php\n"
@@ -349,10 +397,11 @@ def test_license_document_candidates_cover_the_whole_file():
     unrecognised = repository_data("Project licence terms.\n", language="text", file_meta={"file_path": "repo/COPYING.txt"})
     candidate = license_candidates(unrecognised)[0]
     assert candidate["families"] == ["LICENSE_FILE"]
-    assert candidate["reference_only"] is False
+    assert candidate["family_matched"] is True
 
 
-def test_non_license_shapes_stay_silent_or_become_model_candidates():
+def test_non_license_shapes_stay_silent():
+    """The four negative classes of the standard never become candidates."""
     copyright_only = repository_data(
         "/* Copyright (C) 2014 The Android Open Source Project. All rights reserved. */\npackage x;\n",
         file_name="A.java",
@@ -367,15 +416,31 @@ def test_non_license_shapes_stay_silent_or_become_model_candidates():
     assert license_findings(restrictive) == []
     assert license_candidates(restrictive) == []
 
+    # A pointer to an external file grants nothing, so it is not escalated either: V2 has
+    # no human-review tier.
     reference = repository_data("// See the LICENSE file for details.\npackage x;\n", file_name="A.java")
     assert license_findings(reference) == []
-    candidate = license_candidates(reference)[0]
-    assert candidate["reference_only"] is True
-    assert candidate["families"] == ["LICENSE_REFERENCE"]
-    assert "See the LICENSE file" in candidate["matched"]
+    assert license_candidates(reference) == []
 
     tag = repository_data("# license: MIT\nprint(1)\n", file_name="m.py")
-    assert license_candidates(tag)[0]["reference_only"] is True
+    assert license_findings(tag) == []
+    assert license_candidates(tag) == []
+
+    disclaimer = repository_data("/* THE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY. */\nint x;\n", file_name="d.c")
+    assert license_candidates(disclaimer) == []
+
+    seek_authorization = repository_data(
+        "/* Use requires prior written permission; contact legal@example.com. */\nint x;\n", file_name="s.c")
+    assert license_candidates(seek_authorization) == []
+
+    trove = repository_data(
+        'classifiers=[\n    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",\n]\n',
+        file_name="setup.py",
+    )
+    assert license_candidates(trove) == []
+
+    json_tag = repository_data('{\n  "name": "x",\n  "license": "MIT"\n}\n', language="json", file_name="pkg.json")
+    assert license_candidates(json_tag) == []
 
     trap = repository_data(
         "class LicenseManager:\n    def validate_license(self, plate):\n        return bool(plate)\n",
@@ -385,15 +450,61 @@ def test_non_license_shapes_stay_silent_or_become_model_candidates():
     assert license_candidates(trap) == []
 
 
-def test_license_url_tag_is_a_model_candidate_not_a_cleaning_target():
-    tag = repository_data(
-        '{\n  "name": "place",\n  "license": "http://creativecommons.org/licenses/by-sa/4.0/"\n}\n',
-        file_name="148044.json",
-    )
-    assert license_findings(tag) == []
-    candidate = license_candidates(tag)[0]
-    assert candidate["reference_only"] is True
-    assert "creativecommons.org" in candidate["matched"]
+def test_non_license_shapes_are_reported_for_diagnostics():
+    """The diagnostic helper names the negative shape without turning it into a finding."""
+    assert non_license_shapes(repository_data(
+        "/* Copyright (C) 2014 AOSP. All rights reserved. */\nint x;\n", file_name="a.c")) == ["copyright_only"]
+    assert non_license_shapes(repository_data(
+        "/* Confidential. No license is granted. */\nint x;\n", file_name="a.c")) == [
+        "restrictive_or_confidential", "rights_withheld"]
+    assert non_license_shapes(repository_data(
+        "// See the LICENSE file for details.\nint x;\n", file_name="a.c")) == ["license_pointer_or_tag"]
+
+
+def test_license_wording_without_a_head_comment_block_is_not_a_header():
+    """Prose, markup payload and manifest assignments have no legal block to strip."""
+    readme = "# Project\n\nIntro text.\n\n## License\n\nThis project is licensed under the MIT License.\n"
+    assert license_candidates(repository_data(readme, language="markdown", file_name="README.md")) == []
+
+    html = "<html><body><p>Released under the Apache License, Version 2.0.</p></body></html>\n"
+    assert license_candidates(repository_data(html, language="html", file_name="index.html")) == []
+
+    constant = 'const banner = "Licensed under the Apache License, Version 2.0";\nprint(banner)\n'
+    assert license_candidates(repository_data(constant, language="javascript", file_name="b.js")) == []
+
+    rst = "Title\n=====\n\n:License: Creative Commons Attribution-ShareAlike 3.0 Unported\n"
+    assert license_candidates(repository_data(rst, language="rst", file_name="q.rst")) == []
+
+    podspec = "Pod::Spec.new do |s|\n  s.license = 'Apache License, Version 2.0'\nend\n"
+    assert license_candidates(repository_data(podspec, language="ruby", file_name="A.podspec")) == []
+
+
+def test_head_window_follows_the_annotated_byte_scope():
+    notice = "/* SPDX-License-Identifier: Apache-2.0 */\n"
+    assert license_candidates(repository_data(notice + "int x;\n", file_name="a.c"))
+
+    # The annotation standard scopes a header to the first 6144 bytes, so the same notice
+    # buried under body text is body content rather than a strippable header.
+    filler = "".join("// filler line describing the implementation in detail\n" for _ in range(200))
+    deep = repository_data(filler + notice + "int x;\n", file_name="a.c")
+    assert len(filler.encode()) > HEAD_BYTE_LIMIT
+    assert license_candidates(deep) == []
+
+
+def test_withholding_wording_suppresses_grant_only_candidates():
+    withheld = repository_data(
+        "// No license is granted; permission may be requested from the authors.\nint x;\n", file_name="g.c")
+    assert license_candidates(withheld) == []
+
+    # A family signature survives withholding wording: real Rust dual-licence and Red Hat
+    # trademark notices pair an explicit grant with restrictive sentences.
+    rust = repository_data(
+        "// Licensed under either of Apache License, Version 2.0 or MIT license at your option.\n"
+        "// This file may not be copied, modified, or distributed except according to those terms.\n",
+        language="rust", file_name="lib.rs")
+    candidate = license_candidates(rust)[0]
+    assert candidate["family_matched"] is True
+    assert "rights_withheld" in non_license_shapes(rust)
 
 
 def test_granting_statement_without_family_signature_is_a_candidate():
@@ -402,10 +513,37 @@ def test_granting_statement_without_family_signature_is_a_candidate():
         language="cpp", file_name="main.cpp",
     )
     candidate = license_candidates(granted)[0]
-    assert candidate["reference_only"] is True
+    assert candidate["families"] == ["LICENSE_GRANT"]
+    assert candidate["family_matched"] is False
     assert "released under the MIT license" in candidate["matched"]
-    # No family signature, so the deterministic verdict stays silent.
+    # No family signature, so the deterministic verdict stays silent and the candidate
+    # can never fail open into a cleaning label.
     assert license_findings(granted) == []
+
+    vendored = repository_data(
+        "/*\n * Vendored dependencies:\n *   vendor/jquery.min.js is released under the MIT License.\n */\n"
+        "int main() { return 0; }\n",
+        language="cpp", file_name="main.cpp",
+    )
+    # Grant wording about another work is a candidate the model stage must adjudicate.
+    assert license_candidates(vendored)[0]["family_matched"] is False
+
+
+def test_metadata_field_carrying_a_clause_is_a_candidate():
+    """A structured field is judged on its clause, not on the field shape."""
+    record = repository_data(
+        '{\n'
+        '    "copyright": "Copyright (c) 2017, 2022, Oracle Corporation",\n'
+        '    "license": "Licensed under the Universal Permissive License v 1.0",\n'
+        '    "wlst_type": "ResourceManagement"\n'
+        '}\n',
+        language="json", file_name="ResourceManagement.json",
+    )
+    candidate = license_candidates(record)[0]
+    assert candidate["family_matched"] is True
+    # The copyright line inside the same legal block is removed with it, and the unrelated
+    # field below survives.
+    assert (candidate["line_start"], candidate["line_end"]) == (2, 3)
 
 
 def test_language_adjustments_silence_dialect_and_suffix_collisions():
@@ -468,7 +606,7 @@ def test_pipeline_confirms_license_and_reverse_shell_candidates(monkeypatch):
     monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
     data = repository_data(APACHE_HEADER + REVERSE_SHELL_SCRIPT, language="sh", file_name="run.sh")
     result = LLMRepositoryCodeQualityPipelineV2.eval(data)
-    assert seen["license"][0]["families"] == ["APACHE_2_0"]
+    assert seen["license"][0]["families"] == ["APACHE"]
     assert seen["reverse_shell"][0]["indicators"] == ["/dev/tcp/", "/bin/sh"]
     assert "Security.License_Header" in result.label
     assert "Security.Reverse_Shell" in result.label
@@ -668,15 +806,18 @@ def test_pipeline_drops_placeholder_the_model_explains_by_contract(monkeypatch):
     assert result.label == ["QUALITY_GOOD"]
 
 
-def test_reference_only_license_candidate_does_not_fail_open(monkeypatch):
+def test_grant_only_license_candidate_does_not_fail_open(monkeypatch):
     def fake_stage(cls, evaluator, input_data, config):
         if evaluator is LLMRepositoryLicenseReview:
             return execution_error(evaluator.__name__, "ConvertJsonError")
         return reviewed(evaluator)
 
     monkeypatch.setattr(LLMRepositoryCodeQualityPipelineV2, "_run_stage", classmethod(fake_stage))
-    data = repository_data("// See the LICENSE file for details.\npackage x;\n", language="java", file_name="A.java")
-    assert license_candidates(data)[0]["reference_only"] is True
+    data = repository_data(
+        "// This file is released under the MIT license.\nint main() { return 0; }\n",
+        language="cpp", file_name="main.cpp",
+    )
+    assert license_candidates(data)[0]["family_matched"] is False
     result = LLMRepositoryCodeQualityPipelineV2.eval(data)
     assert "Security.License_Header" not in result.label
     assert "REVIEW_EXECUTION_ERROR.license" in result.label

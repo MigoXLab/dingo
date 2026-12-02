@@ -213,14 +213,15 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
 
         # Fail open only where the rule evidence alone is strong enough to act on, so an
         # LLM outage never hides a hit. Ambiguous candidates (format characters, language
-        # labels, contract stubs, licence references) stay unreported when their stage
-        # fails; REVIEW_EXECUTION_ERROR already excludes the record from scoring.
+        # labels, contract stubs, grant wording with no family signature) stay unreported
+        # when their stage fails; REVIEW_EXECUTION_ERROR already excludes the record from
+        # scoring.
         failed_stages = {name for name, _, _ in errors}
-        confirmed_license_hits = [
-            candidate for candidate in license_hits if not candidate.get("reference_only")
+        family_license_hits = [
+            candidate for candidate in license_hits if candidate.get("family_matched")
         ]
-        if "license" in failed_stages and confirmed_license_hits:
-            findings.append(license_rule_finding(confirmed_license_hits[0]))
+        if "license" in failed_stages and family_license_hits:
+            findings.append(license_rule_finding(family_license_hits[0]))
         if "reverse_shell" in failed_stages and shell_hits:
             findings.extend(reverse_shell_rule_findings(shell_hits))
 

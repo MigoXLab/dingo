@@ -1,9 +1,18 @@
 import json
 import os
+from datetime import date, time, timedelta
 from typing import Any, Dict, Generator, List, Optional
 
 from dingo.config import InputArgs
 from dingo.data.datasource.base import DataSource
+
+
+def _xlsx_json_default(value: Any) -> str:
+    if isinstance(value, (date, time)):
+        return value.isoformat()
+    if isinstance(value, timedelta):
+        return str(value)
+    raise TypeError(f'Object of type {type(value).__name__} is not JSON serializable')
 
 
 @DataSource.register()
@@ -145,7 +154,7 @@ class LocalDataSource(DataSource):
                     row_dict = {}
                     for i, (header, value) in enumerate(zip(headers, first_row)):
                         row_dict[header] = value if value is not None else ""
-                    yield json.dumps(row_dict, ensure_ascii=False) + '\n'
+                    yield json.dumps(row_dict, ensure_ascii=False, default=_xlsx_json_default) + '\n'
 
             # 逐行读取数据并转换为 JSON
             for row in rows:
@@ -160,7 +169,7 @@ class LocalDataSource(DataSource):
                     row_dict[header] = value if value is not None else ""
 
                 # 转换为 JSON 字符串并 yield
-                yield json.dumps(row_dict, ensure_ascii=False) + '\n'
+                yield json.dumps(row_dict, ensure_ascii=False, default=_xlsx_json_default) + '\n'
 
         except Exception as e:
             raise RuntimeError(

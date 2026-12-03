@@ -19,7 +19,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from dingo.config import InputArgs  # noqa: E402
 from dingo.exec import Executor  # noqa: E402
 
-DEFAULT_INPUT = PROJECT_ROOT / "test/data/test_media_link_jsonl.jsonl"
+DEFAULT_INPUT = PROJECT_ROOT / "examples/media_link/data/media_link_sample.jsonl"
 
 # The canonical corpus fields, one per rule.
 IMAGE_FIELD = "images_url"

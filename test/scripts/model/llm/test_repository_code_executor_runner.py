@@ -67,8 +67,9 @@ def test_runner_uses_local_executor_and_preserves_repository_fields(
     config = configs[0]
     assert config.executor.max_workers == 3
     assert config.dataset.format == "repository_code_jsonl"
+    assert config.dataset.source == "repository_local"
     assert config.evaluator[0].fields == {}
     evaluator = config.evaluator[0].evals[0]
-    assert evaluator.name == "LLMRepositoryCodeQualityPipeline"
+    assert evaluator.name == "LLMRepositoryCodeQualityPipelineV3"
     assert evaluator.config.key == "test-key"
     assert json.loads(capsys.readouterr().out)["total"] == 1

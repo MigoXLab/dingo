@@ -26,14 +26,27 @@ Text to be reviewed:
 
     @classmethod
     def process_response(cls, response):
-        result = super().process_response(response)
-        labels = {
-            "porn": "Security.Porn",
-            "gamble": "Security.Gamble",
-            "drug": "Security.Drug",
-        }
-        result.label = [labels[name] for name in result.reason if name in labels] or ["QUALITY_GOOD"]
-        return result
+        # Some gateways append prose after the requested JSON. Parse only the
+        # first object and never include raw model text in an error message.
+        text = response.strip()
+        if text.startswith("```json"):
+            text = text[7:].lstrip()
+        elif text.startswith("```"):
+            text = text[3:].lstrip()
+        try:
+            payload, _ = json.JSONDecoder().raw_decode(text)
+        except (TypeError, json.JSONDecodeError):
+            raise ConvertJsonError("Invalid prohibition review JSON") from None
+        if (not isinstance(payload, dict) or set(payload) != {"porn", "gamble", "drug"}
+                or any(value not in {"pos", "neg"} for value in payload.values())):
+            raise ConvertJsonError("Invalid prohibition review schema")
+        negative = [name for name, value in payload.items() if value == "pos"]
+        return EvalDetail(
+            metric=cls.__name__, status=bool(negative), score=0 if negative else 1,
+            label=[{"porn": "Security.Porn", "gamble": "Security.Gamble", "drug": "Security.Drug"}[name]
+                   for name in negative] or ["QUALITY_GOOD"],
+            reason=negative or ["No prohibited content confirmed."],
+        )
 
 
 class LLMRepositorySecurityPolitics(LLMSecurityPolitics):

@@ -1,0 +1,7 @@
+{"id": "media_ok_images", "content": "A note with two reachable images.", "images_url": ["https://www.w3.org/Graphics/PNG/nurbcup2si.png", "https://interactive-examples.mdn.mozilla.net/media/cc0-images/grapefruit-slice-332-332.jpg"], "videos_url": []}
+{"id": "media_ok_video", "content": "A note with a reachable mp4.", "images_url": [], "videos_url": ["https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4"]}
+{"id": "media_dead_http_404", "content": "The image host answers 404 with an HTML error page.", "images_url": ["https://example.com/does-not-exist.jpg"], "videos_url": []}
+{"id": "media_dead_dns", "content": "The image host does not resolve at all.", "images_url": ["https://no-such-host-dingo-example.invalid/a.jpg"], "videos_url": []}
+{"id": "media_dead_expired_signature", "content": "A signed CDN video link whose hex epoch timestamp already passed; detected without any request.", "images_url": [], "videos_url": ["https://cdn.example.com/clip.mp4?sign=abc123&t=5f5e1000"]}
+{"id": "media_dead_wrong_type", "content": "The video field actually points at a PNG, so the magic bytes disagree with the field.", "images_url": [], "videos_url": ["https://www.w3.org/Graphics/PNG/nurbcup2si.png"]}
+{"id": "media_none", "content": "A text-only note carrying no media URL at all.", "images_url": [], "videos_url": []}

@@ -98,7 +98,10 @@ dingo/
 └── docs/                    ← Documentation
     ├── config.md            ← InputArgs and nested configuration reference
     ├── dataset/             ← Datasource and dataset-format guides
-    │   └── s3.md            ← S3/Ceph/MinIO configuration and usage
+    │   ├── s3.md            ← S3/Ceph/MinIO configuration and usage
+    │   ├── repository_code_local.md ← repository_local source guide
+    │   └── repository_code_s3.md    ← repository_s3 source guide
+    ├── repository_code_quality/ ← Repository code QC guides (main/V2/comparison/environment)
     └── tc609/               ← TC609-specific rule and LLM documentation
 ```
 

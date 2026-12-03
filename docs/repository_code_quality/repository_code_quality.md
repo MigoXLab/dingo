@@ -103,6 +103,27 @@ per batch. The repository-specific datasets stage scanner results for each
 result. Direct evaluator calls scan one record. The shared `LocalExecutor` has
 no repository-specific scanning branch.
 
+### 评估器扫描与复核配置
+
+仓库代码评估器 `RuleRepositoryCodeValidator` / `LLMRepositoryCodeQualityPipeline` /
+`LLMRepositoryCodeQualityPipelineV3` 通过现有 `evaluator[].evals[].config` 扩展字段读取配置：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `clamav_enabled` | bool | 完整管线 true；规则评估器 false | 启用 ClamAV；需安装命令和 30 天内病毒库 |
+| `gitleaks_enabled` | bool | 完整管线 true；规则评估器 false | 启用 Gitleaks |
+| `clamav_executable` | str | clamscan | 命令名或绝对路径 |
+| `gitleaks_executable` | str | gitleaks | 命令名或绝对路径 |
+| `clamav_timeout` | int | 600 | 单批扫描超时秒数，正整数 |
+| `gitleaks_timeout` | int | 300 | 单批扫描超时秒数，正整数 |
+| `header_sample_rate` | float | 0.01 | `LLMRepositoryCodeQualityPipelineV3` 对头部噪声候选的模型复核比例，范围 0–1 |
+
+命令缺失或执行失败保留为未评估标签，不作为命中送模型。
+完整管线复用标准 `key` / `api_url` / `model` 配置；扫描字段不会进入模型请求。
+完整管线默认启用两个扫描器；业务数据集按 `executor.batch_size` 预扫描，评估器复用逐记录结果。直接调用评估器时逐记录扫描。规则评估器默认关闭扫描器，只产生候选；完整管线执行候选终判。
+扫描器只保留签名/规则 ID，业务结果可能包含原始代码和其他敏感证据；配置快照仍沿用
+现有安全序列化。参见 [能力与口径对照](repository_code_quality_comparison.md)。
+
 ClamAV hits merge with YARA and behavior evidence into one `malware_candidate`.
 Gitleaks emits `gitleaks_secret_candidate` with rule IDs only. Both candidates
 use the internal `LLMRepositoryCandidateReview` stage through Dingo's existing

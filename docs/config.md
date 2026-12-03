@@ -66,6 +66,8 @@
 | `hugging_face` | Hugging Face Hub 数据集名称 | `tatsu-lab/alpaca` | `hf_config` |
 | `s3` | 包含 Bucket 的完整 S3 URI | `s3://bucket/path/train.jsonl` | `s3_config` |
 | `sql` | 要执行的 SQL 查询 | `SELECT id, content FROM samples` | `sql_config` |
+| `repository_local` | 本地仓库代码 JSONL 文件或目录路径 | `data/repos/part-000.jsonl` | 见 [repository_local 指南](dataset/repository_code_local.md) |
+| `repository_s3` | 含 Bucket 的完整 S3 URI（仓库代码 JSONL） | `s3://bucket/prefix/part-000.jsonl` | `s3_config`（同 `s3`），见 [repository_s3 指南](dataset/repository_code_s3.md) |
 
 #### 支持的数据格式
 
@@ -84,27 +86,11 @@
 | `ms_swift` | Agent 轨迹 JSONL | 按所选指标派生字段；Loop 按 ID 关联返回并无损拆分 headers/正文 |
 | `multi_turn_dialog` | 多轮对话 JSON/JSONL | 配合 `executor.multi_turn_mode` 解析多轮内容 |
 | `image` | 含图像字段的 JSON/JSONL | 用于图像类评估器 |
-| `repository_code_jsonl` | 仓库代码 JSONL | 支持跨记录重复标注；推荐业务专属 `repository_local` / `repository_s3` 数据源以批量扫描 |
+| `repository_code_jsonl` | 仓库代码 JSONL | 跨记录重复标注；配合 `repository_local` / `repository_s3` 数据源批量扫描，见 [仓库代码质检](repository_code_quality/repository_code_quality.md) |
 
-仓库代码评估器 `RuleRepositoryCodeValidator` / `LLMRepositoryCodeQualityPipeline` /
-`LLMRepositoryCodeQualityPipelineV3`
-通过现有 `evaluator[].evals[].config` 扩展字段读取扫描配置：
-
-| 字段 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| `clamav_enabled` | bool | 完整管线 true；规则评估器 false | 启用 ClamAV；需安装命令和 30 天内病毒库 |
-| `gitleaks_enabled` | bool | 完整管线 true；规则评估器 false | 启用 Gitleaks |
-| `clamav_executable` | str | clamscan | 命令名或绝对路径 |
-| `gitleaks_executable` | str | gitleaks | 命令名或绝对路径 |
-| `clamav_timeout` | int | 600 | 单批扫描超时秒数，正整数 |
-| `gitleaks_timeout` | int | 300 | 单批扫描超时秒数，正整数 |
-| `header_sample_rate` | float | 0.01 | `LLMRepositoryCodeQualityPipelineV3` 对头部噪声候选的模型复核比例，范围 0–1 |
-
-命令缺失或执行失败保留为未评估标签，不作为命中送模型。
-完整管线复用标准 `key` / `api_url` / `model` 配置；扫描字段不会进入模型请求。
-完整管线默认启用两个扫描器；业务数据集按 `executor.batch_size` 预扫描，评估器复用逐记录结果。直接调用评估器时逐记录扫描。规则评估器默认关闭扫描器，只产生候选；完整管线执行候选终判。
-扫描器只保留签名/规则 ID，业务结果可能包含原始代码和其他敏感证据；配置快照仍沿用
-现有安全序列化。参见 [能力与口径对照](repository_code_quality_comparison.md)。
+仓库代码质检评估器（`RuleRepositoryCodeValidator` / `LLMRepositoryCodeQualityPipeline` /
+`LLMRepositoryCodeQualityPipelineV3`）的专属配置（扫描器开关、超时、可执行路径、
+`header_sample_rate` 等）见 [仓库代码质检](repository_code_quality/repository_code_quality.md)。
 
 数据源还会施加额外限制：通用 S3 仍支持 `jsonl`、`ms_swift` 和 `plaintext`；业务专属 `repository_local` / `repository_s3` 使用 `repository_code_jsonl`，目录或对象前缀只读取扩展名为 `.jsonl`（大小写不敏感）的文件，不解压 `.jsonl.gz`。SQL 推荐使用 `jsonl`；CSV、Excel、Parquet、Markdown、MinerU 由本地数据源读取。
 

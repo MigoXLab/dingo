@@ -79,7 +79,7 @@
 | `plaintext` | 每行一条文本 | 每行转换为 `{"content": "..."}` |
 | `md` | UTF-8 Markdown 文件 | 每个文件转换为一条包含 `id` 和 `content` 的记录 |
 | `csv` | CSV 文件 | 使用 `csv_config` 控制表头、编码、方言和分隔符 |
-| `excel` | `.xlsx` 或 `.xls` | 使用 `excel_config` 选择工作表和表头 |
+| `excel` | `.xlsx` 或 `.xls` | 使用 `excel_config` 选择工作表和表头，`.xlsx` 的日期、时间和时长输出为字符串 |
 | `parquet` | Parquet 文件 | 使用 `parquet_config` 控制批大小和读取列 |
 | `mineru` | MinerU `content_list.json` | 顶层 block 数组 |
 | `mineru_v2` | MinerU `content_list_v2.json` | 页面数组，每页包含 block 数组 |

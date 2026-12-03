@@ -39,6 +39,20 @@ def repository_data(content, **kwargs):
     return Data(**values)
 
 
+def _disable_repository_scanners(monkeypatch, pipeline):
+    """CI 无 clamav/gitleaks 二进制——显式关闭扫描器。
+
+    规则适配器 fail-fast 语义下扫描器启用即探测 capability，不可用直接
+    报错；不测扫描器的用例必须显式关掉，不依赖宿主工具。
+    """
+    from dingo.config.input_args import EvaluatorLLMArgs
+
+    monkeypatch.setattr(
+        pipeline, "dynamic_config",
+        EvaluatorLLMArgs(clamav_enabled=False, gitleaks_enabled=False),
+    )
+
+
 def test_contextual_character_anomaly_flags_format_private_and_unassigned():
     zwsp = contextual_character_findings(
         Data(content="value = 'a\u200bb'  # zero width\n", language="python", file_name="main.py")
@@ -692,11 +706,13 @@ def test_v1_pipeline_emits_no_v2_labels(monkeypatch):
         called.append(evaluator.__name__)
         return reviewed(evaluator)
 
+    _disable_repository_scanners(monkeypatch, LLMRepositoryCodeQualityPipeline)
     monkeypatch.setattr(LLMRepositoryCodeQualityPipeline, "_run_stage", classmethod(fake_stage))
     data = repository_data(APACHE_HEADER + REVERSE_SHELL_SCRIPT, language="sh", file_name="run.sh")
     result = LLMRepositoryCodeQualityPipeline.eval(data)
     assert called == [
         "LLMTextAdvertisement", "LLMRepositorySecurityProhibition", "LLMRepositorySecurityPolitics",
+        "LLMRepositoryCandidateReview",
     ]
     assert not V2_ONLY_LABELS & set(result.label)
     assert result.applicable

@@ -1,16 +1,12 @@
-"""Deterministic intra-document and cross-record similarity rules for repository code."""
+"""Sequential cross-record duplicate annotation using code_validator fingerprints."""
 
 from __future__ import annotations
 import hashlib
-import re
+import struct
 import zlib
-from collections import defaultdict
-from dataclasses import dataclass
 from typing import Any
 
-TOKEN_SHINGLE_SIZE = 5
-MIN_NEAR_TOKENS = 30
-MIN_NEAR_SHINGLES = 10
+from dingo.model.rule.repository_code_quality.rules import validate_records as validator
 
 
 def intra_document_repetition(content: str) -> dict[str, Any] | None:
@@ -31,120 +27,70 @@ def intra_document_repetition(content: str) -> dict[str, Any] | None:
     }
 
 
-def _fallback_tokens(content: str) -> list[str]:
-    return [
-        token.lower() if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token) else token
-        for token in re.findall(
-            r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|(?:==|!=|<=|>=|=>|->|::|&&|\|\|)|[^\s]",
-            content,
-        )
-    ]
-
-
-def code_tokens(content: str, language: str = "", file_name: str = "") -> list[str]:
-    try:
-        from pygments import lex
-        from pygments.lexers import get_lexer_by_name, get_lexer_for_filename
-        from pygments.token import Comment, Text
-        from pygments.util import ClassNotFound
-    except ImportError:
-        return _fallback_tokens(content)
-    lexer = None
-    if language:
-        try:
-            lexer = get_lexer_by_name(language)
-        except ClassNotFound:
-            pass
-    if lexer is None and file_name:
-        try:
-            lexer = get_lexer_for_filename(file_name, content[:4096])
-        except ClassNotFound:
-            pass
-    if lexer is None:
-        return _fallback_tokens(content)
-    tokens = []
-    for token_type, value in lex(content, lexer):
-        if token_type in Comment or (token_type in Text and not value.strip()):
-            continue
-        tokens.extend(part for part in value.split() if part)
-    return tokens
-
-
-def _shingles(tokens: list[str]) -> frozenset[int]:
-    return frozenset(
-        int.from_bytes(hashlib.blake2b("\x1f".join(tokens[index:index + TOKEN_SHINGLE_SIZE]).encode(), digest_size=8).digest(), "big")
-        for index in range(len(tokens) - TOKEN_SHINGLE_SIZE + 1)
-    )
-
-
-@dataclass(frozen=True)
-class _Fingerprint:
-    ref: str
-    token_count: int
-    normalized_hash: str
-    shingles: frozenset[int]
-
-
 class RepositoryDuplicateIndex:
-    """Streaming index for normalized and near token duplicates."""
+    """In-memory G04 index scoped to one converter instance and input stream."""
 
     def __init__(self, near_threshold: float = 0.90):
-        self.near_threshold = near_threshold
-        self.normalized: dict[str, str] = {}
-        self.representatives: list[_Fingerprint] = []
-        self.bands: dict[tuple[int, tuple[int, ...]], set[int]] = defaultdict(set)
-
-    @staticmethod
-    def _signature(shingles: frozenset[int], permutations: int = 32) -> tuple[int, ...]:
-        maximum = (1 << 64) - 1
-        result = []
-        for index in range(permutations):
-            salt = (index + 1) * 0x9E3779B97F4A7C15
-            result.append(min(((value ^ salt) * 0xC2B2AE3D27D4EB4F) & maximum for value in shingles))
-        return tuple(result)
+        self.exact = validator.DuplicateTracker("memory", None, 0, -1, always_return_first_ref=True)
+        self.normalized = validator.DuplicateTracker("memory", None, 0, -1, always_return_first_ref=True)
+        self.structured = validator.DuplicateTracker("memory", None, 0, -1, always_return_first_ref=True)
+        self.near = validator.NearDuplicateTracker("memory", None, near_threshold)
+        self.structured_near = validator.NearDuplicateTracker("memory", None, near_threshold)
 
     def annotate(self, data: Any, ref: str) -> list[dict[str, Any]]:
-        content = getattr(data, "content", None)
-        if not isinstance(content, str):
-            return []
-        language = str(getattr(data, "language", "") or "")
-        file_name = str(getattr(data, "file_name", "") or getattr(data, "path", "") or "")
+        record = data.to_dict() if callable(getattr(data, "to_dict", None)) else dict(data)
+        schema = validator.DEFAULT_SCHEMA
         findings: list[dict[str, Any]] = []
-        tokens = code_tokens(content, language, file_name)
-        if len(tokens) < MIN_NEAR_TOKENS:
-            return findings
-        normalized_hash = hashlib.sha256("\x1f".join(tokens).encode()).hexdigest()
-        first = self.normalized.setdefault(normalized_hash, ref)
-        if first != ref:
-            findings.append({"label": "Similarity.Normalized_Token_Duplicate", "reason": f"Normalized token sequence duplicates {first}."})
-            return findings
-        shingles = _shingles(tokens)
-        if len(shingles) < MIN_NEAR_SHINGLES:
-            return findings
-        signature = self._signature(shingles)
-        candidate_ids: set[int] = set()
-        band_keys = []
-        # Two rows per band favors recall; exact Jaccard below remains the gate.
-        for band, start in enumerate(range(0, len(signature), 2)):
-            key = (band, signature[start:start + 2])
-            band_keys.append(key)
-            candidate_ids.update(self.bands[key])
-        best = None
-        for candidate_id in candidate_ids:
-            candidate = self.representatives[candidate_id]
-            ratio = min(len(tokens), candidate.token_count) / max(len(tokens), candidate.token_count)
-            if ratio < 0.80:
-                continue
-            similarity = len(shingles & candidate.shingles) / len(shingles | candidate.shingles)
-            if similarity >= self.near_threshold and (best is None or similarity > best[0]):
-                best = (similarity, candidate.ref)
-        if best:
-            findings.append({"label": "Similarity.Token_Shingle_Near_Duplicate", "reason": f"Token shingle Jaccard={best[0]:.4f} against {best[1]}."})
-            return findings
-        representative_id = len(self.representatives)
-        self.representatives.append(_Fingerprint(ref, len(tokens), normalized_hash, shingles))
-        for key in band_keys:
-            self.bands[key].add(representative_id)
+
+        def add(code: str, reason: str, disposition: str = "fail") -> None:
+            label = {
+                "duplicate_sha256": "Similarity.Exact_Content_Duplicate",
+                "normalized_duplicate": "Similarity.Normalized_Token_Duplicate",
+                "near_duplicate": "Similarity.Token_Shingle_Near_Duplicate",
+                "structured_content_duplicate": "Similarity.Structured_Content_Duplicate",
+                "structured_content_near_duplicate": "Similarity.Structured_Content_Near_Duplicate",
+            }[code]
+            findings.append({"code": code, "label": label, "reason": reason,
+                             "disposition": disposition})
+
+        content_hash = validator.actual_content_sha256(record, schema)
+        if content_hash:
+            match = self.exact.check_many([(0, content_hash, ref)]).get(0)
+            if match:
+                add("duplicate_sha256", f"Exact content duplicate; first_seen={match[1]}")
+
+        fingerprint = validator.code_fingerprint(record, schema, comprehensive=True)
+        if fingerprint:
+            match = self.normalized.check_many([(0, fingerprint.normalized_hash, ref)]).get(0)
+            if match:
+                add("normalized_duplicate", f"Token sequence duplicate; first_seen={match[1]}")
+            else:
+                # comprehensive 口径与 CLI 一致：fingerprint 生成门槛（≥5 token、
+                # ≥1 shingle）之后不再附加 token/shingle 数门槛，短代码近重复
+                # （如同文件多份短样本 similarity=1.0）同样判重；数量比 0.80 与
+                # Jaccard 阈值由 tracker 内部把关。
+                near = self.near.check(fingerprint, ref)
+                if near:
+                    add("near_duplicate", f"Token shingle Jaccard={near.similarity:.4f}; first_seen={near.first_ref}")
+
+        structured_hash = validator.structured_content_hash(record, schema)
+        structured_match = None
+        if structured_hash:
+            structured_match = self.structured.check_many([(0, structured_hash, ref)]).get(0)
+            if structured_match:
+                add("structured_content_duplicate",
+                    f"Structured content duplicate; first_seen={structured_match[1]}",
+                    "review")
+        if not structured_match:
+            shingles = validator.structured_content_shingles(record, schema)
+            if shingles:
+                shingle_hash = hashlib.sha256(b"".join(struct.pack(">Q", value) for value in shingles[:8])).hexdigest()
+                structured_fingerprint = validator.CodeFingerprint("structured", len(shingles), shingle_hash, shingles)
+                near = self.structured_near.check(structured_fingerprint, ref)
+                if near:
+                    add("structured_content_near_duplicate",
+                        f"Word shingle Jaccard={near.similarity:.4f}; first_seen={near.first_ref}",
+                        "review")
         return findings
 
 

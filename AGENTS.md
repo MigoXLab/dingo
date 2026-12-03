@@ -40,11 +40,12 @@ dingo/
 │   │   └── output/          ← ResultInfo, EvalDetail, SummaryModel, BenchmarkReport
 │   │       └── benchmark_report.py ← Multi-system/dataset comparison & aggregation
 │   ├── data/
-│   │   ├── datasource/      ← LocalDataSource, SQLDataSource, S3DataSource, HFDataSource
-│   │   ├── dataset/         ← Dataset implementations per source
+│   │   ├── datasource/      ← LocalDataSource, SQLDataSource, S3DataSource, repository_code_local/s3, HFDataSource
+│   │   ├── dataset/         ← Dataset implementations per source, including repository_code_local/s3
 │   │   ├── searcher.py      ← Searcher protocol + SearchResult + registry (mock, ES)
 │   │   └── converter/       ← Format converters (JSON, JSONL, CSV, Parquet, MinerU, etc.)
 │   │       └── ms_swift.py  ← ms-swift evaluator-field preparation
+│   │       └── repository_code_jsonl.py ← code JSONL parsing and cross-record duplicates
 │   ├── model/
 │   │   ├── model.py         ← Model registry (rule_register, llm_register)
 │   │   ├── rule/            ← Rule-based evaluators (80+ built-in)
@@ -53,6 +54,7 @@ dingo/
 │   │   │   │   ├── base_field_validation.py ← Shared field validation execution and normalization
 │   │   │   │   └── base_check_paper.py ← Shared Paper and Quanliang metadata checks
 │   │   │   ├── rule_common.py ← Common rules (text quality, format, PII, etc.)
+│   │   │   ├── repository_code_quality/ ← code_validator rule adapter and imported rule snapshot
 │   │   │   ├── agent_trace/
 │   │   │   │   └── rule_ms_swift.py ← ms-swift standardized-delivery validation
 │   │   │   ├── guobiao/
@@ -63,6 +65,7 @@ dingo/
 │   │       ├── base_openai.py ← BaseOpenAI (base class for all LLM evaluators)
 │   │       ├── text_quality/  ← Text quality evaluators (V4, V5)
 │   │       ├── code_quality/  ← Shared core, separate classification/quality evaluators, prompts and pipeline
+│   │       ├── repository_code_quality/ ← repository code rule and LLM pipeline
 │   │       ├── rag/          ← RAG metrics (Faithfulness, Precision, Recall, etc.)
 │   │       ├── llm_search_result_relevance.py ← Search result relevance (Exa-style pointwise)
 │   │       ├── hhh/          ← 3H evaluators (Honest, Helpful, Harmless)
@@ -95,7 +98,10 @@ dingo/
 └── docs/                    ← Documentation
     ├── config.md            ← InputArgs and nested configuration reference
     ├── dataset/             ← Datasource and dataset-format guides
-    │   └── s3.md            ← S3/Ceph/MinIO configuration and usage
+    │   ├── s3.md            ← S3/Ceph/MinIO configuration and usage
+    │   ├── repository_code_local.md ← repository_local source guide
+    │   └── repository_code_s3.md    ← repository_s3 source guide
+    ├── repository_code_quality/ ← Repository code QC guides (main/V2/comparison/environment)
     └── tc609/               ← TC609-specific rule and LLM documentation
 ```
 

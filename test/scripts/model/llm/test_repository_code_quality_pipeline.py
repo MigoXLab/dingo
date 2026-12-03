@@ -1,6 +1,9 @@
 import hashlib
 
-from dingo.io.input import Data
+import pytest
+
+from dingo.config.input_args import EvaluatorLLMArgs
+from dingo.io import Data
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.repository_code_quality import LLMRepositoryCodeQualityPipeline
 from dingo.model.llm.repository_code_quality.common import rules_truncation as truncation_rules
@@ -21,6 +24,19 @@ def repository_data(content, **kwargs):
     }
     values.update(kwargs)
     return Data(**values)
+
+
+@pytest.fixture(autouse=True)
+def _disable_repository_scanners(monkeypatch):
+    """CI 环境没有 clamav/gitleaks 二进制——默认显式关闭扫描器。
+
+    扫描器启用时适配器会前置探测 capability,缺失即报错(fail-fast),
+    与生产语义一致;不测扫描器的用例必须显式关掉。
+    """
+    monkeypatch.setattr(
+        LLMRepositoryCodeQualityPipeline, "dynamic_config",
+        EvaluatorLLMArgs(clamav_enabled=False, gitleaks_enabled=False),
+    )
 
 
 def test_security_candidate_values_are_available_for_local_review():
@@ -76,7 +92,7 @@ def test_input_hard_gate_skips_every_llm_stage(monkeypatch):
     monkeypatch.setattr(LLMRepositoryCodeQualityPipeline, "_run_stage", classmethod(unexpected_stage))
     result = LLMRepositoryCodeQualityPipeline.eval(repository_data("404 not found"))
     assert set(result.label) == {
-        "Effectiveness.Error_Placeholder_Content", "Effectiveness.Extreme_Length",
+        "CodeValidator.error_placeholder_content", "CodeValidator.extreme_length",
     }
     assert result.applicable
 

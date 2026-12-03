@@ -1,2 +1,17 @@
-# Repository-code syntax and truncation checks (optional)
-tree-sitter-language-pack>=0.9.0
+# Repository-code quality checks (optional), aligned with code_validator
+# requirements.txt (2026-11-18): tslp 1.13 ships all grammars (0.9.x lacks
+# blade/razor/gradle/gherkin/less/pug/lean/vb); regex/json5/toml enable the
+# unicode-unassigned, json5-language and toml-language checks.
+tree-sitter-language-pack>=1.13,<2.0
+tree-sitter>=0.26,<1.0
+Pygments>=2.19
+yara-python>=4.5
+phonenumbers>=9.0,<10.0
+PyYAML>=6.0
+unicodedata2>=16.0
+regex>=2024.0
+json5>=0.17
+toml>=0.10
+# System tools are installed separately; see docs/repository_code_quality.md:
+# clamscan + current signature database, gitleaks; optional syntax compilers.
+# Cross-version syntax arbitration uses repository-arbiter.txt in a separate venv.

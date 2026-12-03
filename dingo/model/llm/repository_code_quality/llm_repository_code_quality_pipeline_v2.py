@@ -3,12 +3,16 @@
 V2 keeps the V1 contract (same required fields, same hard gates and LLM stages) and
 adds the checks ported from the handover validators:
 
-- contextual character anomalies (zero-width, private-use, unassigned) as a hard gate,
-  with a review-level label for ambiguous boundary contexts;
+- contextual character anomalies (zero-width, private-use, unassigned) as a hard gate;
 - deterministic rule groups: non-code artifacts, language/content consistency,
   TODO and NotImplemented placeholder implementations, optional ClamAV scan;
-- candidate-then-confirm stages for license declarations and reverse-shell code, so a
-  signature match alone never produces a hard label.
+- candidate-then-confirm stages for every ambiguous rule verdict, so a signature match
+  alone never produces a label: license declarations, reverse-shell code, format
+  characters in document or comment context, unconfirmed language labels, and stubs
+  that look like an abstract or extension contract.
+
+There is no intermediate "suspected" tier. A confirmation stage either confirms, and the
+record carries the ordinary problem label, or rejects, and the record carries nothing.
 
 The class is self-contained on purpose: like ``LLMTextQualityV7``/``V8``, a version is a
 frozen snapshot, so later V1 changes must not silently alter V2 results. Callers pick a
@@ -23,16 +27,19 @@ from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.code_quality.base_code_quality import BaseCodeEvaluation, configured_evaluator, execution_error
 from dingo.model.llm.llm_text_advertisement import LLMTextAdvertisement
+from dingo.model.llm.repository_code_quality.common.llm_repository_format_character_review import LLMRepositoryFormatCharacterReview
+from dingo.model.llm.repository_code_quality.common.llm_repository_language_review import LLMRepositoryLanguageReview
 from dingo.model.llm.repository_code_quality.common.llm_repository_license_review import LLMRepositoryLicenseReview
 from dingo.model.llm.repository_code_quality.common.llm_repository_malware_review import LLMRepositoryReverseShellReview
+from dingo.model.llm.repository_code_quality.common.llm_repository_placeholder_review import LLMRepositoryPlaceholderReview
 from dingo.model.llm.repository_code_quality.common.llm_repository_security_review import LLMRepositorySecurityPolitics, LLMRepositorySecurityProhibition
 from dingo.model.llm.repository_code_quality.common.llm_repository_sensitive_review import LLMRepositorySensitiveReview
 from dingo.model.llm.repository_code_quality.common.rules_artifact import artifact_findings
-from dingo.model.llm.repository_code_quality.common.rules_input_content import contextual_character_findings, input_content_findings, input_content_review_findings
-from dingo.model.llm.repository_code_quality.common.rules_language_consistency import language_consistency_findings, language_consistency_review_findings
-from dingo.model.llm.repository_code_quality.common.rules_license import license_candidates, license_review_findings, license_rule_finding
+from dingo.model.llm.repository_code_quality.common.rules_input_content import contextual_character_findings, contextual_format_character_candidates, input_content_findings
+from dingo.model.llm.repository_code_quality.common.rules_language_consistency import language_consistency_candidates, language_consistency_findings
+from dingo.model.llm.repository_code_quality.common.rules_license import license_candidates, license_rule_finding
 from dingo.model.llm.repository_code_quality.common.rules_malware import clamav_findings, reverse_shell_candidates, reverse_shell_rule_findings
-from dingo.model.llm.repository_code_quality.common.rules_placeholder_implementation import placeholder_implementation_findings, placeholder_implementation_review_findings
+from dingo.model.llm.repository_code_quality.common.rules_placeholder_implementation import placeholder_confirmed_label, placeholder_implementation_candidates, placeholder_implementation_findings
 from dingo.model.llm.repository_code_quality.common.rules_schema import REQUIRED_FIELDS, schema_findings
 from dingo.model.llm.repository_code_quality.common.rules_sensitive import confirmed_security_findings, contextual_security_candidates, security_candidates, security_evidence
 from dingo.model.llm.repository_code_quality.common.rules_similarity import intra_document_repetition
@@ -45,14 +52,17 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
 
     _required_fields = [RequiredField(name) for name in REQUIRED_FIELDS]
     prompt = "\n".join((
-        "Repository code quality pipeline V2 with contextual-character hard gate and "
-        "candidate-then-confirm license and reverse-shell stages.",
+        "Repository code quality pipeline V2 with a contextual-character hard gate and "
+        "candidate-then-confirm stages for every ambiguous rule verdict.",
         LLMTextAdvertisement.prompt,
         LLMRepositorySensitiveReview.prompt,
         LLMRepositorySecurityProhibition.prompt,
         LLMRepositorySecurityPolitics.prompt,
         LLMRepositoryLicenseReview.prompt,
         LLMRepositoryReverseShellReview.prompt,
+        LLMRepositoryFormatCharacterReview.prompt,
+        LLMRepositoryLanguageReview.prompt,
+        LLMRepositoryPlaceholderReview.prompt,
     ))
     _metric_info = {
         "category": "Pretrain Text Quality Assessment Metrics",
@@ -60,7 +70,9 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
         "description": (
             "Extends LLMRepositoryCodeQualityPipeline with contextual character anomalies, "
             "artifact, language consistency, placeholder implementation, ClamAV, and "
-            "model-confirmed license declaration and reverse-shell checks."
+            "model-confirmed license, reverse-shell, format-character, language-label and "
+            "placeholder-implementation checks. Ambiguous rule verdicts are adjudicated by "
+            "a model stage and reported under the ordinary problem label or not at all."
         ),
         "examples": "examples/repository_code_quality/evaluate_repository_executor.py",
     }
@@ -99,6 +111,9 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
         review_input = input_data.model_copy(update={"repository_security_candidates": contextual_candidates})
         license_hits = license_candidates(input_data)
         shell_hits = reverse_shell_candidates(input_data)
+        format_hits = contextual_format_character_candidates(input_data)
+        language_hits = language_consistency_candidates(input_data)
+        placeholder_hits = placeholder_implementation_candidates(input_data)
         stages = [
             ("advertisement", LLMTextAdvertisement, input_data),
             ("prohibition", LLMRepositorySecurityProhibition, input_data),
@@ -107,6 +122,24 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
         if contextual_candidates:
             stages.insert(1, ("sensitive", LLMRepositorySensitiveReview, review_input))
         # Candidate-then-confirm stages: the rule bounds the prompt, the model decides.
+        if format_hits:
+            stages.append((
+                "format_character",
+                LLMRepositoryFormatCharacterReview,
+                input_data.model_copy(update={"repository_format_character_candidates": format_hits}),
+            ))
+        if language_hits:
+            stages.append((
+                "language",
+                LLMRepositoryLanguageReview,
+                input_data.model_copy(update={"repository_language_candidates": language_hits}),
+            ))
+        if placeholder_hits:
+            stages.append((
+                "placeholder",
+                LLMRepositoryPlaceholderReview,
+                input_data.model_copy(update={"repository_placeholder_candidates": placeholder_hits}),
+            ))
         if license_hits:
             stages.append((
                 "license",
@@ -131,16 +164,15 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
         findings.extend(placeholder_implementation_findings(input_data))
         findings.extend(language_consistency_findings(input_data))
         findings.extend(clamav_findings(input_data))
-        findings.extend(input_content_review_findings(input_data))
-        findings.extend(language_consistency_review_findings(input_data))
-        findings.extend(placeholder_implementation_review_findings(input_data))
-        findings.extend(license_review_findings(input_data))
         findings.extend(list(getattr(input_data, "repository_duplicate_findings", []) or []))
         findings.extend(confirmed_security_findings(candidates))
         repeated = intra_document_repetition(input_data.content)
         if repeated:
             findings.append(repeated)
         candidate_evidence = {
+            "format_character": [candidate["summary"] for candidate in format_hits[:3]],
+            "language": [candidate["summary"] for candidate in language_hits[:3]],
+            "placeholder": [candidate["summary"] for candidate in placeholder_hits[:3]],
             "license": [candidate["summary"] for candidate in license_hits[:3]],
             "reverse_shell": [candidate["summary"] for candidate in shell_hits[:3]],
         }
@@ -161,6 +193,9 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
             for index, label in enumerate(result.label or []):
                 if label == "QUALITY_GOOD":
                     continue
+                if name == "placeholder" and placeholder_hits:
+                    # The model only confirms; the rule owns the specific taxonomy label.
+                    label = placeholder_confirmed_label(placeholder_hits[0])
                 reason = (result.reason or [label])[min(index, len(result.reason or [label]) - 1)]
                 if name == "sensitive":
                     category = {
@@ -176,10 +211,17 @@ class LLMRepositoryCodeQualityPipelineV2(BaseCodeEvaluation):
                     reason = f"{reason} Rule evidence: {signature_evidence}."
                 findings.append({"label": label, "reason": str(reason)})
 
-        # Fail open to the deterministic verdict so an LLM outage never hides a hit.
+        # Fail open only where the rule evidence alone is strong enough to act on, so an
+        # LLM outage never hides a hit. Ambiguous candidates (format characters, language
+        # labels, contract stubs, grant wording with no family signature) stay unreported
+        # when their stage fails; REVIEW_EXECUTION_ERROR already excludes the record from
+        # scoring.
         failed_stages = {name for name, _, _ in errors}
-        if "license" in failed_stages and license_hits:
-            findings.append(license_rule_finding(license_hits[0]))
+        family_license_hits = [
+            candidate for candidate in license_hits if candidate.get("family_matched")
+        ]
+        if "license" in failed_stages and family_license_hits:
+            findings.append(license_rule_finding(family_license_hits[0]))
         if "reverse_shell" in failed_stages and shell_hits:
             findings.extend(reverse_shell_rule_findings(shell_hits))
 

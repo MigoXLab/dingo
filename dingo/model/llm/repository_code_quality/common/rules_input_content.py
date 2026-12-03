@@ -24,6 +24,9 @@ MAX_LINE_CHARS = 20_000
 MAX_AVG_LINE_CHARS = 1_000
 _PRIVATE_USE_COMMENT_MAX_COUNT = 20
 _CONTEXTUAL_FORMAT_CHAR_MAX_COUNT = 0
+_FORMAT_CHARACTER_CANDIDATE_LIMIT = 8
+_FORMAT_CHARACTER_LINE_CHARS = 200
+_FORMAT_CHARACTER_NEIGHBOUR_CHARS = 24
 
 _PLACEHOLDERS = {"n/a", "na", "null", "none", "undefined", "nil", "empty", "-", "--"}
 _ERROR_PATTERNS = tuple(
@@ -418,17 +421,46 @@ def _contextual_character_anomaly_reason(
     return ", ".join(details)
 
 
-def _contextual_format_character_review_reason(
-    content: str, language: Any, paths: list[str]
-) -> str | None:
-    count = sum(
-        1
-        for index, character in enumerate(content)
-        if _unicode_category(character) == "Cf"
-        and not _is_expected_script_format_character(content, index, language, paths)
-        and _is_reviewable_format_character(content, index, language, paths)
+def _render_format_characters(text: str) -> str:
+    """Make invisible Cf characters visible so a model can reason about them."""
+    return "".join(
+        f"<U+{ord(character):04X}>" if _unicode_category(character) == "Cf" else character
+        for character in text
     )
-    return f"count={count}, context=document_boundary_or_comment" if count else None
+
+
+def _format_character_name(character: str) -> str:
+    try:
+        return _unicode_data.name(character)
+    except ValueError:
+        return "UNNAMED"
+
+
+def _format_character_candidate(
+    content: str, index: int, character: str, document_record: bool
+) -> dict[str, Any]:
+    line_start = content.rfind("\n", 0, index) + 1
+    line_end = content.find("\n", index)
+    if line_end < 0:
+        line_end = len(content)
+    neighbour = _FORMAT_CHARACTER_NEIGHBOUR_CHARS
+    codepoint = f"U+{ord(character):04X}"
+    name = _format_character_name(character)
+    line = content.count("\n", 0, index) + 1
+    context = "document_boundary" if document_record else "comment"
+    return {
+        "codepoint": codepoint,
+        "name": name,
+        "line": line,
+        "column": index - line_start + 1,
+        "context": context,
+        "line_text": _render_format_characters(
+            content[line_start:line_end]
+        )[:_FORMAT_CHARACTER_LINE_CHARS],
+        "before": _render_format_characters(content[max(line_start, index - neighbour):index]),
+        "after": _render_format_characters(content[index + 1:min(line_end, index + 1 + neighbour)]),
+        "summary": f"{codepoint} ({name}) at line {line}, context={context}",
+    }
 
 
 def input_content_findings(data: Any) -> list[dict[str, str]]:
@@ -532,17 +564,30 @@ def contextual_character_findings(data: Any) -> list[dict[str, str]]:
     )]
 
 
-def input_content_review_findings(data: Any) -> list[dict[str, str]]:
-    """Return review-level findings that report but never hard-gate a record."""
+def contextual_format_character_candidates(data: Any) -> list[dict[str, Any]]:
+    """Ambiguous Cf characters for model adjudication; never a deterministic label.
+
+    Characters exempted by ``_is_expected_script_format_character`` stay silent and
+    characters outside ``_is_reviewable_format_character`` are hard findings from
+    ``contextual_character_findings``. Only the ambiguous middle is sent to
+    ``LLMRepositoryFormatCharacterReview``, which either confirms
+    ``Effectiveness.Contextual_Character_Anomaly`` or drops the record.
+    """
     content = getattr(data, "content", None)
     if not isinstance(content, str):
         return []
-    reason = _contextual_format_character_review_reason(
-        content, _record_value(data, "language"), _path_values(data)
-    )
-    if not reason:
-        return []
-    return [_finding(
-        "Contextual_Format_Character_Review",
-        f"Format character(s) in document boundary or comment context need review: {reason}.",
-    )]
+    language = _record_value(data, "language")
+    paths = _path_values(data)
+    document_record = _is_document_format_record(language, paths)
+    candidates = []
+    for index, character in enumerate(content):
+        if _unicode_category(character) != "Cf":
+            continue
+        if _is_expected_script_format_character(content, index, language, paths):
+            continue
+        if not _is_reviewable_format_character(content, index, language, paths):
+            continue
+        candidates.append(_format_character_candidate(content, index, character, document_record))
+        if len(candidates) >= _FORMAT_CHARACTER_CANDIDATE_LIMIT:
+            break
+    return candidates

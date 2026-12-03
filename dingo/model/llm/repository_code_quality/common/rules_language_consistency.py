@@ -3,7 +3,7 @@
 The signature engine and verdict logic are ported from
 code_validator/src/tools/language_audit/sample_content_language_audit.py
 (engine content-signatures-v3.3). Confirmed mismatches are hard findings;
-suspected mismatches stay review-level so ambiguous dialects never hard-fail.
+suspected mismatches stay report-only so ambiguous dialects never hard-fail.
 """
 
 from __future__ import annotations
@@ -460,16 +460,59 @@ def language_consistency_findings(data: Any) -> list[dict[str, str]]:
     }]
 
 
-def language_consistency_review_findings(data: Any) -> list[dict[str, str]]:
-    """Review-level findings for suspected (not confirmed) language mislabels."""
+_LANGUAGE_EVIDENCE_LIMIT = 12
+_LANGUAGE_HEAD_CHARS = 1200
+_LANGUAGE_SAMPLE_CHARS = 600
+
+
+def _language_excerpts(content: str) -> dict[str, str]:
+    """Head plus a mid-file sample: a licence header alone cannot identify a language."""
+    excerpts = {"head": content[:_LANGUAGE_HEAD_CHARS]}
+    if len(content) > _LANGUAGE_HEAD_CHARS + _LANGUAGE_SAMPLE_CHARS:
+        start = int(len(content) * 0.4)
+        excerpts["middle_sample"] = content[start:start + _LANGUAGE_SAMPLE_CHARS]
+    return excerpts
+
+
+def language_consistency_candidates(data: Any) -> list[dict[str, Any]]:
+    """Unconfirmed language labels for model adjudication; never a deterministic label.
+
+    ``confirmed_mismatch`` verdicts stay hard findings from
+    ``language_consistency_findings``; ``mixed_content`` and ``undetermined`` verdicts
+    stay silent. Only ``suspected_mismatch`` is forwarded to
+    ``LLMRepositoryLanguageReview``, which either confirms
+    ``Effectiveness.Language_Content_Mismatch`` or drops the record.
+    """
     verdict = _verdict(data)
     if not verdict or verdict["status"] != "suspected_mismatch":
         return []
-    detected = ", ".join(verdict.get("content_detected") or []) or "unknown"
+    record = _record_dict(data)
+    content = record.get("content") or ""
+    paths = [
+        record[field] for field in PATH_FIELDS
+        if isinstance(record.get(field), str) and record[field]
+    ]
+    detected = ", ".join(verdict.get("content_detected") or []) or "none"
     return [{
-        "label": "Effectiveness.Language_Mismatch_Review",
-        "reason": (
-            f"Declared language {verdict['language']!r} needs review against content evidence "
-            f"(candidates: {detected}); {verdict.get('reason', '')}."
+        "declared_language": verdict["language"],
+        "canonical_language": verdict["canonical_language"],
+        "content_detected": verdict.get("content_detected") or [],
+        "candidate_languages": verdict.get("candidate_languages") or [],
+        "evidence": [
+            {
+                "rule_id": item.get("rule_id"),
+                "languages": item.get("languages"),
+                "strength": item.get("strength"),
+                "source": item.get("source"),
+            }
+            for item in (verdict.get("evidence") or [])[:_LANGUAGE_EVIDENCE_LIMIT]
+        ],
+        "paths": paths[:4],
+        "excerpts": _language_excerpts(content),
+        "content_truncated": bool(verdict.get("content_truncated")),
+        "audit_reason": verdict.get("reason", ""),
+        "engine_version": verdict.get("engine_version"),
+        "summary": (
+            f"declared language {verdict['language']!r} vs content candidates {detected}"
         ),
     }]

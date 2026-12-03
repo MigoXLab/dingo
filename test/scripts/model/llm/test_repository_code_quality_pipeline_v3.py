@@ -268,6 +268,7 @@ def test_structure_dependency_missing_fails_fast(monkeypatch):
 def test_tree_sitter_pack_version_gate_fails_fast(monkeypatch):
     """tslp < 1.13（0.9.x 缺八个文法）→ 启动即报错,不放行静默降级。"""
     import importlib.metadata
+
     import pytest
 
     from dingo.model.rule.repository_code_quality import rule_code_validator as adapter

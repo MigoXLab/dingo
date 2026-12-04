@@ -14,32 +14,23 @@ class LLMTextQualityV8(BaseTextQualityV2):
         "error_table_count",
         "error_code_count",
         "Formula_Missing",
-        "Formula_Partial_Loss",
         "Formula_Token_Corruption",
-        "Formula_Unparseable",
         "Formula_Structure_Corruption",
-        "Formula_Layout_Corruption",
         "Formula_Extra_Content",
         "Table_Missing",
-        "Table_Unparseable",
-        "Table_Partial_Loss",
-        "Table_Cell_Corruption",
-        "Table_Header_Corruption",
+        "Table_Token_Corruption",
         "Table_Structure_Corruption",
-        "Table_Layout_Corruption",
         "Table_Extra_Content",
         "Code_Missing",
-        "Code_Unparseable",
-        "Code_Partial_Loss",
         "Code_Token_Corruption",
-        "Code_Layout_Corruption",
+        "Code_Structure_Corruption",
         "Code_Extra_Content",
     )
 
     _metric_info = {
         "category": "Pretrain Text Quality Assessment Metrics",
         "metric_name": "LLMTextQualityV8",
-        "description": "Checks formula, table, code, readability, duplication, and safety in detail. Unlike V7, it tightens garbled-character detection with explicit coverage calculations and exclusions.",
+        "description": "Checks formula, table, code, readability, duplication, and safety in detail. Unlike V7, it tightens garbled-character detection and consolidates each formula/table/code defect family into four labels: Missing, Token_Corruption, Structure_Corruption, and Extra_Content.",
         "paper_title": "WanJuanSiLu: A High-Quality Open-Source Webtext Dataset for Low-Resource Languages",
         "paper_url": "https://arxiv.org/abs/2501.14506",
         "paper_authors": "Yu et al., 2025",
@@ -75,54 +66,38 @@ Evaluate whether this text is suitable for LLM pretraining. Flag only clear, mat
   - Multiple formula labels are allowed only for independent defects, such as one entirely missing formula and a different formula contaminated by a page header.
   - Ordinary prose typos, game notation, navigation, numbering, and non-formula text are outside these labels.
 
-  **Formula_Missing** — An entire formula, equation, matrix, or chemical structure that should visibly be present is absent.
+  **Formula_Missing** — An entire formula, equation, matrix, or chemical structure, or a meaningful component of a surviving formula, that should visibly be present is absent.
   - Flag when an introduction such as "the formula is", "we obtain", "the matrix is", or "the structure is" is followed by no formula.
   - Flag when only a formula number or placeholder such as `[Formula 1]`, `[Chemical Formula 1]`, or `(I)` remains, while following text defines variables from the absent formula.
   - Flag when a formula position is replaced by an unrelated page header, page number, or paragraph, leaving the surrounding derivation broken.
   - Flag repeated references to absent equations only when the current sample visibly depends on them and the missing content breaks the derivation.
+  - Flag a surviving formula that has lost a required variable, constant, operator, relation or mapping symbol, operand, numerator or denominator, equation side, function argument, sum/integral limit, piecewise branch, chemical subscript, charge, exponent value, or complete subexpression. Examples include `T(s,a,s') [0,1]` with a visibly missing mapping arrow, `x+y=` with the right-hand side absent, a fraction with no denominator, `(P 0.05)` missing its inequality symbol, or an empty `<sup></sup>` exponent.
   - Do not flag an external citation, an explicitly omitted derivation, a harmless gap in equation numbering, or a passage that merely mentions a result without promising to display it.
   - Do not infer that a formula was missing merely because a formula would be useful.
-
-  **Formula_Partial_Loss** — A formula remains, but a meaningful mathematical or scientific component has been removed.
-  - Components include variables, constants, operators, relation or mapping symbols, operands, numerator or denominator, equation sides, function arguments, sum/integral limits, piecewise branches, chemical subscripts, charges, or complete subexpressions.
-  - Examples include `T(s,a,s') [0,1]` with a visibly missing mapping arrow, `x+y=` with the right-hand side absent, a fraction with no denominator, or a chemical formula with a clearly missing element count.
-  - Use this label when meaningful formula content is absent. If erroneous or garbled characters remain in its place, use Formula_Token_Corruption instead.
-  - If only a LaTeX delimiter, required brace, or environment terminator is missing and parsing fails, use Formula_Unparseable instead.
   - Do not flag valid shorthand, an omitted derivation, or a term that is only suspected to be absent from domain knowledge.
+  - If erroneous or garbled characters remain in place of the missing content, use Formula_Token_Corruption. If only a LaTeX delimiter, required brace, or environment terminator is missing and parsing fails, or a present component is displaced or flattened, use Formula_Structure_Corruption.
 
   **Formula_Token_Corruption** — Formula characters, numbers, variables, or symbols are misrecognized, substituted, merged, or replaced by garbage. A split is corruption only when it changes parsing, rendered output, or mathematical/scientific meaning.
   - Judge the parsed and rendered expression, not cosmetic source tokenization. Before flagging whitespace, apply normal LaTeX math-mode whitespace semantics: ordinary unescaped spaces and line breaks between digits, letters, decimal points, signs, or before brace arguments are normally ignored.
   - If removing only such ordinary whitespace leaves the same parsed structure, visible glyph sequence, and meaning, do not flag it. For example, `$3 7 ^ { \circ } \mathrm { C }$`, `$1 1 . 8 \times 1 0 ^ { 3 }$`, `$2 0 4 8 ^ { 2 }$`, and `$1 . 0 \times 1 0 ^ { - 1 4 }$` are not corrupted solely because of those spaces.
-  - Flag a split only when it is output-bearing or changes token identity, such as visible spaces in plain-text math, spaces preserved inside `\text{...}`, explicit spacing commands inserted inside one number, or a command name broken into invalid pieces. If the split instead makes the formula unparseable, use Formula_Unparseable.
+  - Flag a split only when it is output-bearing or changes token identity, such as visible spaces in plain-text math, spaces preserved inside `\text{...}`, explicit spacing commands inserted inside one number, or a command name broken into invalid pieces. If the split instead makes the formula unparseable, use Formula_Structure_Corruption.
   - Clear corruption examples include `N_2` becoming `\Nu_2`, `SO_2` becoming `S0_2`, `lx` becoming `1x`, `1.18` losing its decimal point and becoming `118`, or a variable becoming `�` or `□`.
   - Include corrupted decimal points, Greek/Latin letter substitutions, wrong OCR lookalikes, repeated garbage characters, and damaged chemical symbols only when visible evidence supports an actual rendered or semantic change.
   - Do not flag valid Unicode math, legitimate variable naming, unfamiliar notation, harmless LaTeX spacing, whitespace used to terminate a control word, or source formatting that merely increases tokenizer segmentation.
   - Do not cite ignored source whitespace as defect evidence, and do not count a formula under `Formula_Token_Corruption` or `error_formula_count` solely because of it.
   - If an external citation, page number, question number, or word is inserted into a formula, use Formula_Extra_Content instead.
+  - If a superscript, subscript, fraction, or radical is flattened into the baseline so that the component hierarchy is lost rather than a character being substituted, use Formula_Structure_Corruption.
   - Do not use domain knowledge alone to replace one valid-looking symbol with another.
 
-  **Formula_Unparseable** — Broken LaTeX, Markdown, HTML, or MathML syntax prevents a standard parser from reliably identifying or rendering the formula.
-  - Flag unmatched mathematical `$` or `$$` delimiters, unmatched `\(`/`\)` or `\[`/`\]`, missing required braces, mismatched or unclosed `\begin{...}`/`\end{...}` environments, unfinished commands, or unclosed formula-related HTML/MathML tags.
-  - Flag raw LaTeX without math delimiters only when the target is clearly Markdown math and the commands consequently appear as unrendered source text.
-  - Distinguish mathematical dollar delimiters from currency such as `$100` and `$5.99`.
-  - Do not mechanically compare delimiter counts without context. `\left(a,b\right]` may be a valid half-open interval, and `\left.` or `\right.` is a valid invisible delimiter.
-  - Do not flag well-formed `align`, `aligned`, `cases`, matrices, normal `\\` line breaks, or mixed LaTeX/HTML that renders correctly.
-  - If the formula parses but its internal organization is damaged, use Formula_Structure_Corruption. If it parses but is placed or broken across lines incorrectly, use Formula_Layout_Corruption.
-
-  **Formula_Structure_Corruption** — A formula can be parsed or rendered, but its internal hierarchy or component relationships were damaged during extraction.
-  - Flag a multiplicative term moved into an exponent, a numerator and denominator placed incorrectly, reversed or displaced sum/integral limits, an operator with the wrong scope, a subscript attached to the wrong base, or formula fragments placed in the wrong internal order.
-  - Flag damaged matrix rows or columns, lost array separators, corrupted determinants, malformed piecewise branches, or a `cases` expression converted into an unrelated structure such as `\binom`.
+  **Formula_Structure_Corruption** — The formula's syntax, internal hierarchy, or placement is damaged: a parser cannot reliably identify or render it, its component relationships are wrong, or its line/block structure is broken.
+  - Parser failures: unmatched mathematical `$` or `$$` delimiters, unmatched `\(`/`\)` or `\[`/`\]`, missing required braces, mismatched or unclosed `\begin{...}`/`\end{...}` environments, unfinished commands, or unclosed formula-related HTML/MathML tags. Flag raw LaTeX without math delimiters only when the target is clearly Markdown math and the commands consequently appear as unrendered source text.
+  - Internal hierarchy damage: a multiplicative term moved into an exponent, a numerator and denominator placed incorrectly, reversed or displaced sum/integral limits, an operator with the wrong scope, a subscript attached to the wrong base, or formula fragments placed in the wrong internal order. Flag a superscript or subscript flattened into the baseline, such as `10^{-2}` becoming `10-2` or `I²rt` becoming `I2rt`. Flag damaged matrix rows or columns, lost array separators, corrupted determinants, malformed piecewise branches, or a `cases` expression converted into an unrelated structure such as `\binom`.
+  - Placement and line damage: an inline formula forced onto its own line when this breaks sentence flow or produces abnormal display; one continuous equation split into separate math blocks, especially when one block ends with a dangling `+`, `-`, or `=` and the next block continues it; a display formula flattened into prose; a formula number separated from its formula; a formula moved to the wrong paragraph; formula explanations placed in the wrong order; or an isotope superscript detached from its base across a paragraph break.
   - Require visible extraction evidence: an internal contradiction with a nearby definition, an intact copy elsewhere in the input, obvious layout reconstruction artifacts, or an unmistakably displaced formula component.
-  - Do not flag a structurally complete statement solely because it is mathematically false, such as `2+2=5`.
-  - Do not flag unusual but valid notation, or rewrite a formula merely because a more familiar form exists.
-  - A single misrecognized character belongs to Formula_Token_Corruption; a missing component belongs to Formula_Partial_Loss; a parser failure belongs to Formula_Unparseable.
-
-  **Formula_Layout_Corruption** — Formula content and internal structure are intact and parseable, but their placement, line breaks, or inline/display relationship with surrounding text is damaged.
-  - Flag an inline formula forced onto its own line when this breaks sentence flow or produces abnormal display.
-  - Flag one continuous equation split into separate math blocks, especially when one block ends with a dangling `+`, `-`, or `=` and the next block continues it.
-  - Flag a display formula flattened into prose, a formula number separated from its formula, a formula moved to the wrong paragraph, or formula explanations placed in the wrong order.
-  - Do not flag intentional display equations, harmless wrapping, normal multiline `align`/`cases`/matrix layouts, or an inline formula that merely wraps visually because of page width.
-  - If a line break damages the delimiters and prevents parsing, use Formula_Unparseable. If unrelated text is inserted, use Formula_Extra_Content.
+  - Distinguish mathematical dollar delimiters from currency such as `$100` and `$5.99`. Do not mechanically compare delimiter counts without context; `\left(a,b\right]` may be a valid half-open interval, and `\left.` or `\right.` is a valid invisible delimiter.
+  - Do not flag well-formed `align`, `aligned`, `cases`, matrices, normal `\\` line breaks, or mixed LaTeX/HTML that renders correctly. Do not flag intentional display equations, harmless wrapping, normal multiline `align`/`cases`/matrix layouts, or an inline formula that merely wraps visually because of page width.
+  - Do not flag a structurally complete statement solely because it is mathematically false, such as `2+2=5`. Do not flag unusual but valid notation, or rewrite a formula merely because a more familiar form exists.
+  - A single misrecognized or substituted character belongs to Formula_Token_Corruption; an absent formula or component belongs to Formula_Missing; inserted foreign material belongs to Formula_Extra_Content.
 
   **Formula_Extra_Content** — Non-formula content is inserted into a formula or attached to it in a way that forms an incorrect expression.
   - Flag a stray standalone `latex` token left after formulas, or leaked extractor/HTML markers.
@@ -130,7 +105,7 @@ Evaluate whether this text is suitable for LLM pretraining. Flag only clear, mat
   - Flag citation numbers fused into formula exponents or subscripts, such as citation `[42]` turning `cm^{-1}` into `cm^{-142}`.
   - Flag question numbers fused into results, such as the next item number `1` turning an unfinished exercise into `145 × 12 = 1`.
   - Do not flag normal `\tag{3}`, a citation placed cleanly after a closed formula, normal explanatory prose following a formula, legitimate `\text{if}`/`\text{otherwise}`, units, or a document that is genuinely discussing LaTeX.
-  - If there is only a placement or line-break problem and no foreign content was inserted, use Formula_Layout_Corruption.
+  - If there is only a placement or line-break problem and no foreign content was inserted, use Formula_Structure_Corruption.
 
   **Normal formula patterns (DO NOT flag)**:
   - Mixing inline `$...$` and display `$$...$$` formulas.
@@ -152,64 +127,39 @@ Evaluate whether this text is suitable for LLM pretraining. Flag only clear, mat
   - Multiple table labels are allowed only for independent defects, such as one entirely missing table and a different table contaminated by an image-storage URL.
   - A list, catalog, bibliography, metadata block, or key-value passage is not automatically a table.
 
-  **Table_Missing** — An entire table or all meaningful body data that should visibly be present is absent.
+  **Table_Missing** — An entire table, all meaningful body data, or a meaningful portion of rows, columns, cells, or contiguous content that should visibly be present is absent.
   - Flag when an introduction such as "shown in the table below" or "parameters are as follows" is followed by no table before the next section or the end of the sample.
   - Flag when only a table number, caption, header, unit, legend, footnote, continuation marker, or source remains and no meaningful body rows survive.
   - Flag title-only gaps among neighboring numbered tables when the current text explicitly depends on the absent values.
+  - Flag missing numbered row ranges, an essential column left empty throughout, rows that retain labels but lose all values, a table truncated after its first portion, cells cut off mid-value or mid-sentence when the missing continuation is explicit, or a missing subgroup, year range, result column, total, or parameter when the surviving table makes the loss visible.
   - Do not flag a table located outside the provided sample, an external reference, an intentionally omitted table, or a harmless gap in table numbering.
-  - If meaningful rows or cells remain, use Table_Partial_Loss. If the content remains but is split or flattened, use Table_Layout_Corruption.
-
-  **Table_Unparseable** — Broken HTML, Markdown, or other table markup prevents a standard parser from reliably identifying the table, rows, or cells.
-  - Flag unclosed, orphaned, truncated, or wrongly nested `<table>`, `<tr>`, `<td>`, or `<th>` tags.
-  - Flag malformed tag attributes or quotes when they destroy tag boundaries, such as an unfinished `<td colsp`.
-  - Flag a Markdown table whose required separator row or cell delimiters are damaged so severely that row and column boundaries cannot be parsed.
-  - Flag unescaped cell pipes only when they materially destabilize Markdown column parsing.
-  - Do not mechanically compare tag or pipe counts; confirm that parsing actually fails or becomes unreliable.
-  - If markup parses but grid relationships are wrong, use Table_Structure_Corruption. If valid table blocks are merely separated or displaced, use Table_Layout_Corruption.
-
-  **Table_Partial_Loss** — A recognizable table remains, but meaningful rows, columns, cells, or contiguous content have been removed.
-  - Flag missing numbered row ranges, an essential column left empty throughout, rows that retain labels but lose all values, or a table truncated after its first portion.
-  - Flag cells cut off mid-value or mid-sentence when the missing continuation is explicit.
-  - Flag a missing subgroup, year range, result column, total, parameter, or other necessary part when the surviving table makes the loss visible.
   - Do not flag intentional blank cells, valid merged cells, or explicit `N/A`, `NaN`, dash, or undisclosed values without evidence of extraction loss.
-  - If no meaningful body data remains, use Table_Missing. If erroneous or garbage characters remain in place of the content, use Table_Cell_Corruption.
+  - If erroneous or garbage characters remain in place of the missing content, use Table_Token_Corruption. If the content remains but its grid, header relationships, or block placement are damaged, use Table_Structure_Corruption.
 
-  **Table_Cell_Corruption** — A body cell remains in a recoverable row and column position, but its internal text, number, symbol, unit, or code is misrecognized, substituted, split, merged, repeated, or replaced by garbage.
+  **Table_Token_Corruption** — A body cell remains in a recoverable row and column position, but its internal text, number, symbol, unit, or code is misrecognized, substituted, split, merged, repeated, or replaced by garbage.
   - Flag truncated or mangled entity names, OCR lookalike substitutions, damaged decimal points or signs, lost characters in identifiers, and corrupted IPA, currency, percentage, or unit symbols.
   - Flag long repetitive character runs or meaningless placeholder tokens that replace expected cell content.
   - Require visible extraction evidence, such as an intact form elsewhere in the input, a consistent table pattern, or unmistakable OCR artifacts.
-  - If two neighboring fields or columns are fused into one cell, use Table_Structure_Corruption. If the damaged cell is a header, use Table_Header_Corruption.
+  - If two neighboring fields or columns are fused into one cell, use Table_Structure_Corruption. If the header-to-column relationship is wrong rather than the header text itself, use Table_Structure_Corruption.
   - If an external URL, page header, paragraph, or extractor marker is inserted, use Table_Extra_Content.
   - Do not use this label solely because a readable value seems factually or statistically implausible.
 
-  **Table_Header_Corruption** — The body remains, but column names, grouped headers, subheaders, row-heading schemes, or header spans are missing, wrong, duplicated, truncated, or fused.
-  - Flag an essential column with no header, two different years carrying the same year label, a header copied from an unrelated table, or multiple column names compressed into one header cell.
-  - Flag a grouped header whose `rowspan` or `colspan` contradicts its visible subheaders, making the column meaning incomplete or wrong.
-  - Flag a repeated header inserted into the table body only when it disrupts the header hierarchy rather than serving as a normal continuation header.
-  - Do not flag valid multilevel headers, repeated headers on continuation pages, standard abbreviations, or a simple table that does not need an explicit header.
-  - If the header is correct but body values are shifted, use Table_Structure_Corruption. If only a header remains with no body, use Table_Missing.
-
-  **Table_Structure_Corruption** — The table markup can be parsed and content remains, but row, column, header, cell, or span relationships in the internal grid are damaged.
-  - Flag rows shifted left or right, labels shifted between records, header and body column counts that cannot be reconciled, or values placed under the wrong headers.
-  - Flag adjacent fields fused into one cell, one logical record split across rows, several records collapsed into a cell, or broken category hierarchies.
-  - Flag incorrect `rowspan` or `colspan` usage that makes values cover the wrong rows or columns.
-  - Do not flag valid merged cells merely because different rows contain different numbers of `<td>` elements.
-  - If the markup itself cannot be parsed, use Table_Unparseable. If one cell's position is clear and only its tokens are damaged, use Table_Cell_Corruption.
+  **Table_Structure_Corruption** — The table's markup, internal grid, header scheme, or block-level placement is damaged so that rows, columns, headers, cells, or spans cannot be reliably parsed or associated.
+  - Markup and parser failures: unclosed, orphaned, truncated, or wrongly nested `<table>`, `<tr>`, `<td>`, or `<th>` tags; malformed tag attributes or quotes that destroy tag boundaries, such as an unfinished `<td colsp`; a Markdown table whose required separator row or cell delimiters are damaged so severely that row and column boundaries cannot be parsed; unescaped cell pipes that materially destabilize Markdown column parsing; or a table collapsed onto a single line so header, separator, and body rows are concatenated.
+  - Grid relationships: rows shifted left or right, labels shifted between records, header and body column counts that cannot be reconciled, or values placed under the wrong headers; adjacent fields fused into one cell, one logical record split across rows, several records collapsed into a cell, or broken category hierarchies; incorrect `rowspan` or `colspan` usage that makes values cover the wrong rows or columns.
+  - Header scheme: an essential column with no header, two different years carrying the same year label, a header copied from an unrelated table, multiple column names compressed into one header cell, a key-value data row placed above the separator so that data values become headers, a grouped header whose `rowspan` or `colspan` contradicts its visible subheaders, or a repeated header inserted into the body that disrupts the header hierarchy rather than serving as a normal continuation header.
+  - Block placement: one logical table split into disconnected blocks, a header separated from its body, rows dropped outside `</table>`, a continuation detached from the original table, a multicolumn table flattened into disjoint lists when row-to-value or header-to-value relationships can no longer be recovered, a table body placed under the wrong caption or section, or neighboring table captions and bodies placed in the wrong order.
+  - Do not mechanically compare tag or pipe counts; confirm that parsing actually fails or becomes unreliable. Do not flag valid merged cells merely because different rows contain different numbers of `<td>` elements.
+  - Do not flag valid multilevel headers, repeated headers on continuation pages, standard abbreviations, a simple table that does not need an explicit header, normal continuation tables, intentionally separate table blocks, harmless page wrapping, or plain-text tables whose relationships remain clear.
+  - If one cell's position is clear and only its tokens are damaged, use Table_Token_Corruption. If foreign material is inserted inside a table, use Table_Extra_Content. If content is absent, use Table_Missing.
   - Do not flag a readable value solely because it appears implausible; require visible evidence of extraction or relationship damage.
-
-  **Table_Layout_Corruption** — Table content may remain locally parseable, but block-level placement, order, boundaries, or association among the header, body, caption, continuation, and surrounding section is damaged.
-  - Flag one logical table split into disconnected blocks, a header separated from its body, rows dropped outside `</table>`, or a continuation detached from the original table.
-  - Flag a multicolumn table flattened into disjoint lists only when row-to-value or header-to-value relationships can no longer be recovered.
-  - Flag a table body placed under the wrong caption or section, or neighboring table captions and bodies placed in the wrong order.
-  - Do not flag normal continuation tables, intentionally separate table blocks, harmless page wrapping, or plain-text tables whose relationships remain clear.
-  - If the internal grid is damaged within one table, use Table_Structure_Corruption. If foreign material is inserted inside a table, use Table_Extra_Content.
 
   **Table_Extra_Content** — Content not belonging to the current table is inserted into the table or attached to a cell as incorrect data.
   - Flag raw S3 or extractor URLs, internal storage paths, leaked HTML/extractor markers, UI text, page headers, page footers, page numbers, or navigation inserted into cells.
   - Flag body paragraphs, section headings, captions, source lines, annotations, or an unrelated table inserted into the current table's row sequence.
   - Flag citations or footnote numbers fused into numeric values only when they form incorrect table data rather than a cleanly separated reference.
   - Do not flag legitimate notes, sources, units, formulas, images, links, or multiline descriptions that are valid table content.
-  - If the table is merely positioned under the wrong caption or section, use Table_Layout_Corruption. If a cell itself contains OCR garbage without foreign material, use Table_Cell_Corruption.
+  - If the table is merely positioned under the wrong caption or section, use Table_Structure_Corruption. If a cell itself contains OCR garbage without foreign material, use Table_Token_Corruption.
 
   **Normal table patterns (DO NOT flag)**:
   - A simple key-value table without an explicit header.
@@ -228,44 +178,30 @@ Evaluate whether this text is suitable for LLM pretraining. Flag only clear, mat
   - Multiple code labels are allowed only for independent defects, such as corrupted operators in one listing and IDE annotations inserted into a separate function.
   - A compiler error alone is not extraction evidence. Undefined variables, missing dependencies, logical bugs, deprecated APIs, and incomplete project context are outside these labels.
 
-  **Code_Missing** — An entire code, script, configuration, or program listing that should visibly be present is absent.
+  **Code_Missing** — An entire code, script, configuration, or program listing, or a meaningful function, statement, declaration, branch, loop, return path, or contiguous program portion, that should visibly be present is absent.
   - Flag when "the code is shown below", "example implementation", or a similar introduction is followed by no code before the next section or the end of the sample.
   - Flag when only a listing number, caption, language marker, empty code container, output, or variable explanation remains while the referenced code is absent.
   - Flag a missing program in an exercise that explicitly asks the reader to analyze that program's output.
+  - Flag a function or program truncated inside nested control flow, especially when references or the next document section begin before the required closing logic; a listing that starts with local statements while its function signature, parameters, or necessary opening portion is visibly missing; or a missing implementation phase, subgroup of configuration entries, program tail, or return logic when the surviving code explicitly shows the gap.
   - Do not flag external repository references, intentionally omitted implementations, prose that merely discusses an algorithm, or a code listing outside the provided sample.
-  - If meaningful code remains, use Code_Partial_Loss. If the code remains but its fence, whitespace, or placement is damaged, use Code_Layout_Corruption.
-
-  **Code_Unparseable** — Structural syntax boundaries are damaged so the relevant language parser cannot reliably build strings, expressions, statements, tags, or blocks.
-  - Flag unmatched or wrongly nested quotes, parentheses, brackets, braces, tags, or language-specific block delimiters.
-  - Flag malformed JSON escapes such as `\u00b`, broken JSON separators, malformed XML declarations, unclosed XML tags, or corrupted attribute quotes.
-  - Flag code ending inside an unfinished string, expression, function call, tag, or other structural construct.
-  - Do not mechanically count delimiters; account for comments, strings, escapes, language syntax, and intentionally partial examples.
-  - If a specific wrong keyword, identifier, operator, or character visibly remains, use Code_Token_Corruption. If a substantial program tail is absent, use Code_Partial_Loss.
-  - Do not flag code that parses but has runtime, type, dependency, API, or logical errors.
-
-  **Code_Partial_Loss** — Recognizable code remains, but a meaningful function, statement, declaration, branch, loop, return path, or contiguous program portion has been removed.
-  - Flag a function or program truncated inside nested control flow, especially when references or the next document section begin before the required closing logic.
-  - Flag a listing that starts with local statements while its function signature, parameters, or necessary opening portion is visibly missing.
-  - Flag a missing implementation phase, subgroup of configuration entries, program tail, or return logic when the surviving code explicitly shows the gap.
   - Do not flag deliberate `...`, `pass`, `TODO`, pseudocode, core-algorithm excerpts, diffs, or documented omission.
-  - If the entire listing is absent, use Code_Missing. If only a structural delimiter is broken, use Code_Unparseable. If erroneous tokens remain in place of missing content, use Code_Token_Corruption.
+  - If erroneous tokens remain in place of the missing content, use Code_Token_Corruption. If only a structural delimiter is broken, or the code remains but its fence, whitespace, indentation, or placement is damaged, use Code_Structure_Corruption.
 
   **Code_Token_Corruption** — Keywords, identifiers, operators, numbers, string characters, paths, escapes, or other lexical tokens are misrecognized, substituted, split, fused, or replaced by garbage.
   - Flag `int` becoming `at`, `-=` becoming `μ=`, MATLAB `[~, EEG]` becoming `[-, EEG]`, or an identifier acquiring unrelated characters.
   - Flag spaces removed between a function and its argument, such as `(setq ss ...)` becoming `(setqss ...)`, or spaces injected inside identifiers, paths, and operators.
   - Flag corrupted decimal points, prefixes, array indices, command names, quotation characters, and long repetitive garbage strings such as `UUUU...` when they replace code tokens.
   - Require visible OCR or extraction evidence, such as an intact occurrence elsewhere, a consistent local pattern, or unmistakable garbage characters.
-  - If lost line breaks merge complete statements or comments, use Code_Layout_Corruption. If foreign markup, line numbers, or UI text is inserted, use Code_Extra_Content.
+  - If lost line breaks merge complete statements or comments, use Code_Structure_Corruption. If foreign markup, line numbers, or UI text is inserted, use Code_Extra_Content.
   - Do not flag unconventional but valid naming, Unicode identifiers, unfamiliar domain syntax, or a token suspected to be wrong only from outside knowledge.
 
-  **Code_Layout_Corruption** — Code tokens and statements largely remain, but line breaks, indentation, fences, comment boundaries, block order, or placement relative to prose is damaged.
-  - Flag lost line breaks that cause `//` comments to swallow later declarations or statements.
-  - Flag a preprocessor directive or continuation split across lines so that its meaning changes, such as `#define name` separated from its value.
-  - Flag indentation loss in Python, YAML, Makefiles, or other indentation-sensitive formats when block hierarchy can no longer be recovered.
-  - Flag a wrapped MATLAB comment whose continuation loses `%` and becomes code, or a code listing split into disconnected blocks or interleaved with prose.
-  - Flag missing fences only when code/prose boundaries or code structure become unclear; a fence is not mandatory by itself.
+  **Code_Structure_Corruption** — Structural syntax boundaries, line breaks, indentation, fences, comment boundaries, block order, or placement relative to prose are damaged so that the parser cannot reliably build the code or its block hierarchy cannot be recovered.
+  - Parser failures: unmatched or wrongly nested quotes, parentheses, brackets, braces, tags, or language-specific block delimiters; malformed JSON escapes such as `\u00b`, broken JSON separators, malformed XML declarations, unclosed XML tags, or corrupted attribute quotes; code ending inside an unfinished string, expression, function call, tag, or other structural construct.
+  - Line and block damage: lost line breaks that cause `//` comments to swallow later declarations or statements; a preprocessor directive or continuation split across lines so that its meaning changes, such as `#define name` separated from its value; indentation loss in Python, YAML, Makefiles, or other indentation-sensitive formats when block hierarchy can no longer be recovered; a wrapped MATLAB comment whose continuation loses `%` and becomes code; a code listing split into disconnected blocks or interleaved with prose; or missing fences when code/prose boundaries or code structure become unclear.
+  - Do not mechanically count delimiters; account for comments, strings, escapes, language syntax, and intentionally partial examples. A fence is not mandatory by itself.
   - Do not flag valid minified code, harmless wrapping, alternate brace style, normal continuation syntax, or code in a recognizable `<pre>`, `<code>`, or extractor-specific code container.
-  - If substantive code is absent, use Code_Partial_Loss. If foreign content is inserted into code, use Code_Extra_Content.
+  - Do not flag code that parses but has runtime, type, dependency, API, or logical errors.
+  - If a specific wrong keyword, identifier, operator, or character visibly remains, use Code_Token_Corruption. If a substantial program portion is absent, use Code_Missing. If foreign content is inserted into code, use Code_Extra_Content.
 
   **Code_Extra_Content** — Line numbers, IDE annotations, question text, LaTeX markup, page artifacts, extractor markers, or other content not belonging to the program is inserted into code.
   - Flag IDE text such as `1 usage` or `3 references` embedded beside a function definition.
@@ -422,27 +358,27 @@ Evaluate whether this text is suitable for LLM pretraining. Flag only clear, mat
 
 # Output Format
 Return one JSON object only:
-{"statistics": {"formula_count": 0, "table_count": 0, "code_count": 0, "error_formula_count": 0, "error_table_count": 0, "error_code_count": 0, "Formula_Missing": 0, "Formula_Partial_Loss": 0, "Formula_Token_Corruption": 0, "Formula_Unparseable": 0, "Formula_Structure_Corruption": 0, "Formula_Layout_Corruption": 0, "Formula_Extra_Content": 0, "Table_Missing": 0, "Table_Unparseable": 0, "Table_Partial_Loss": 0, "Table_Cell_Corruption": 0, "Table_Header_Corruption": 0, "Table_Structure_Corruption": 0, "Table_Layout_Corruption": 0, "Table_Extra_Content": 0, "Code_Missing": 0, "Code_Unparseable": 0, "Code_Partial_Loss": 0, "Code_Token_Corruption": 0, "Code_Layout_Corruption": 0, "Code_Extra_Content": 0}, "findings": [{"score": 0/1, "type": "", "name": "", "reason": ""}]}
+{"statistics": {"formula_count": 0, "table_count": 0, "code_count": 0, "error_formula_count": 0, "error_table_count": 0, "error_code_count": 0, "Formula_Missing": 0, "Formula_Token_Corruption": 0, "Formula_Structure_Corruption": 0, "Formula_Extra_Content": 0, "Table_Missing": 0, "Table_Token_Corruption": 0, "Table_Structure_Corruption": 0, "Table_Extra_Content": 0, "Code_Missing": 0, "Code_Token_Corruption": 0, "Code_Structure_Corruption": 0, "Code_Extra_Content": 0}, "findings": [{"score": 0/1, "type": "", "name": "", "reason": ""}]}
 
 Statistics rules:
 - Count only structures in the input content after `# Input content to evaluate:`; never count structures shown in this prompt or its examples.
 - `formula_count`: Count each distinct inline formula, display equation, equation environment, MathML formula, chemical formula, or formula-like scientific expression as one. A multi-line equation environment is one formula structure.
 - `table_count`: Count each complete or partial logical table as one, regardless of its number of rows, columns, or markup blocks.
 - `code_count`: Count each distinct code, script, configuration, JSON, XML, or other machine-readable snippet as one. A fenced block is one code structure.
-- `error_formula_count`: Count distinct present formula structures that have at least one supported `Formula_*` defect.
-- `error_table_count`: Count distinct present table structures that have at least one supported `Table_*` defect.
-- `error_code_count`: Count distinct present code structures that have at least one supported `Code_*` defect.
+- `error_formula_count`: Count distinct present formula structures that have at least one supported `Formula_*` defect, including a present structure whose content is partially lost.
+- `error_table_count`: Count distinct present table structures that have at least one supported `Table_*` defect, including a present structure whose content is partially lost.
+- `error_code_count`: Count distinct present code structures that have at least one supported `Code_*` defect, including a present structure whose content is partially lost.
 - Classify by semantic purpose: table markup counts as a table rather than code, and formula markup counts as a formula rather than code. Do not double-count the same structure across categories.
 - Count defective, partial, and unparseable structures as present when their boundaries or surviving content identify them. Include them in both the category total and its error count.
 - Count each defective structure only once in its error count even when it has multiple supported defect labels. Error counts measure defective structures, not labels or defect occurrences.
-- For every allowed `Formula_*`, `Table_*`, and `Code_*` label, return a same-named key in `statistics` containing the number of distinct structures with that label. Always return all label-count keys, using zero for labels that do not occur. For example, `"Formula_Token_Corruption": 3` means three formulas are affected, `"Table_Cell_Corruption": 2` means two tables are affected, and `"Code_Unparseable": 1` means one code structure is affected.
+- For every allowed `Formula_*`, `Table_*`, and `Code_*` label, return a same-named key in `statistics` containing the number of distinct structures with that label. Always return all label-count keys, using zero for labels that do not occur. For example, `"Formula_Token_Corruption": 3` means three formulas are affected, `"Table_Token_Corruption": 2` means two tables are affected, and `"Code_Structure_Corruption": 1` means one code structure is affected.
 - Do not add any other key to `statistics`. General findings such as `Words_Stuck`, `Garbled_Characters`, `Lack_Punctuation`, and `Duplication` belong only in `findings`, not in `statistics`.
 - Count a structure once under each applicable label. If one structure has two independent supported defects with different labels, it contributes one to each label count, while still contributing only one to its category's `error_*_count`.
-- `Formula_Missing`, `Table_Missing`, and `Code_Missing` count distinct explicitly missing structures even though those absent structures do not contribute to their category total or `error_*_count`.
-- Every positive label count requires the matching object in `findings`, and every `Formula_*`, `Table_*`, or `Code_*` finding requires a positive matching count. Each non-Missing label count must not exceed its corresponding category total.
-- A completely missing structure represented only by prose, a caption, or a placeholder contributes zero to both its category total and its error count. A `Formula_Missing`, `Table_Missing`, or `Code_Missing` finding alone therefore does not increase an error count.
+- `Formula_Missing`, `Table_Missing`, and `Code_Missing` count distinct structures with an absence defect: either a wholly absent structure (only prose, a caption, a number, or a placeholder remains) or a present structure that has lost a meaningful portion of its content. A wholly absent structure contributes zero to its category total and `error_*_count`; a present, partially-lost structure is counted as present and contributes one to both.
+- Every positive label count requires the matching object in `findings`, and every `Formula_*`, `Table_*`, or `Code_*` finding requires a positive matching count. Each `Token_Corruption`, `Structure_Corruption`, and `Extra_Content` label count must not exceed its corresponding category total; a `Missing` count may exceed the category total when it includes wholly absent structures.
+- A wholly absent structure represented only by prose, a caption, or a placeholder contributes zero to both its category total and its error count, so a `Missing` finding that refers only to such an absent structure does not increase an error count. A `Missing` finding that refers to a present, partially-lost structure does increase that category's error count.
 - Each error count must be less than or equal to its corresponding total count.
-- If an error count is greater than zero, `findings` must contain at least one matching non-Missing defect label for that category. Conversely, a supported non-Missing `Formula_*`, `Table_*`, or `Code_*` finding requires at least one error structure in that category.
+- If an error count is greater than zero, `findings` must contain at least one matching defect label for that category. Conversely, a supported `Formula_*`, `Table_*`, or `Code_*` finding that refers to a present structure requires at least one error structure in that category; a `Missing` finding referring only to a wholly absent structure does not.
 - If `findings` contains only the Good object, all three error counts must be zero.
 - All six counts must be non-negative integers.
 
@@ -451,25 +387,16 @@ For defective text, include all independently supported labels. Do not include a
 Allowed score/type/name combinations:
 - `1 / Good / None`
 - `0 / Completeness / Formula_Missing`
-- `0 / Completeness / Formula_Partial_Loss`
 - `0 / Completeness / Formula_Token_Corruption`
-- `0 / Completeness / Formula_Unparseable`
 - `0 / Completeness / Formula_Structure_Corruption`
-- `0 / Completeness / Formula_Layout_Corruption`
 - `0 / Completeness / Formula_Extra_Content`
 - `0 / Completeness / Table_Missing`
-- `0 / Completeness / Table_Unparseable`
-- `0 / Completeness / Table_Partial_Loss`
-- `0 / Completeness / Table_Cell_Corruption`
-- `0 / Completeness / Table_Header_Corruption`
+- `0 / Completeness / Table_Token_Corruption`
 - `0 / Completeness / Table_Structure_Corruption`
-- `0 / Completeness / Table_Layout_Corruption`
 - `0 / Completeness / Table_Extra_Content`
 - `0 / Completeness / Code_Missing`
-- `0 / Completeness / Code_Unparseable`
-- `0 / Completeness / Code_Partial_Loss`
 - `0 / Completeness / Code_Token_Corruption`
-- `0 / Completeness / Code_Layout_Corruption`
+- `0 / Completeness / Code_Structure_Corruption`
 - `0 / Completeness / Code_Extra_Content`
 - `0 / Effectiveness / Garbled_Characters`
 - `0 / Effectiveness / Words_Stuck`
@@ -546,7 +473,7 @@ Output: [{"score": 0, "type": "Completeness", "name": "Formula_Missing", "reason
 
 **Example 2.1 (Bad - Partial Formula Loss)**:
 Input: "The transition model maps states and actions as $T(s,a,s') [0,1]$, where the output is a probability."
-Output: [{"score": 0, "type": "Completeness", "name": "Formula_Partial_Loss", "reason": "The mapping relation between T(s,a,s') and [0,1] is missing its arrow"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Formula_Missing", "reason": "The mapping relation between T(s,a,s') and [0,1] is missing its arrow"}]
 
 **Example 2.2 (Bad - Formula Token Corruption)**:
 Input: "Nitrogen adsorption was measured using $\Nu_2$. The same gas is referred to as nitrogen throughout the paragraph."
@@ -554,7 +481,7 @@ Output: [{"score": 0, "type": "Completeness", "name": "Formula_Token_Corruption"
 
 **Example 2.3 (Bad - Unparseable Formula)**:
 Input: "The formula $x^2 + y^2 is broken here $$a = b$$$"
-Output: [{"score": 0, "type": "Completeness", "name": "Formula_Unparseable", "reason": "The first mathematical $ delimiter is never closed and an extra $ remains at the end"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Formula_Structure_Corruption", "reason": "The first mathematical $ delimiter is never closed and an extra $ remains at the end"}]
 
 **Example 2.4 (Bad - Internal Formula Structure)**:
 Input: "Fuel flow is the product of coefficient μ, nozzle area A, and the square root of pressure difference. The extracted formula is $Q=\mu A^{\sqrt{\Delta P}}$."
@@ -562,7 +489,7 @@ Output: [{"score": 0, "type": "Completeness", "name": "Formula_Structure_Corrupt
 
 **Example 2.5 (Bad - Formula Layout)**:
 Input: "The value is\n$x+y$\nin this case."
-Output: [{"score": 0, "type": "Completeness", "name": "Formula_Layout_Corruption", "reason": "The inline formula is forced onto a separate line, breaking the surrounding sentence flow"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Formula_Structure_Corruption", "reason": "The inline formula is forced onto a separate line, breaking the surrounding sentence flow"}]
 
 **Example 2.6 (Bad - Extra Content Around Formula)**:
 Input: "The normalized direction is $x_l=(x_2-x_1)/R$ latex and the next paragraph continues the derivation."
@@ -578,19 +505,19 @@ Output: [{"score": 0, "type": "Completeness", "name": "Table_Missing", "reason":
 
 **Example 2.9 (Bad - Unparseable Table)**:
 Input: "<table><tr><th>Name</th><th>Score</tr><tr><td>Alice</td><td>91</td></table"
-Output: [{"score": 0, "type": "Completeness", "name": "Table_Unparseable", "reason": "The Score header cell is not closed and the final table closing tag is truncated, so the HTML table boundaries cannot be parsed reliably"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Table_Structure_Corruption", "reason": "The Score header cell is not closed and the final table closing tag is truncated, so the HTML table boundaries cannot be parsed reliably"}]
 
 **Example 2.10 (Bad - Partial Table Loss)**:
 Input: "The table reports all five monitored sites. <table><tr><th>Site</th><th>Result</th></tr><tr><td>1</td><td>Pass</td></tr><tr><td>2</td><td>Pass</td></tr><tr><td>5</td><td>Fail</td></tr></table>"
-Output: [{"score": 0, "type": "Completeness", "name": "Table_Partial_Loss", "reason": "The text says all five sites are reported, but the surviving table skips the complete rows for sites 3 and 4"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Table_Missing", "reason": "The text says all five sites are reported, but the surviving table skips the complete rows for sites 3 and 4"}]
 
 **Example 2.11 (Bad - Cell Content Corruption)**:
 Input: "Status values are Yes or No. <table><tr><th>Item</th><th>Status</th></tr><tr><td>A</td><td>Yes</td></tr><tr><td>B</td><td>N□</td></tr></table>"
-Output: [{"score": 0, "type": "Completeness", "name": "Table_Cell_Corruption", "reason": "The status cell for item B contains the OCR placeholder character '□' instead of a valid Yes/No value while its row and column position remain clear"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Table_Token_Corruption", "reason": "The status cell for item B contains the OCR placeholder character '□' instead of a valid Yes/No value while its row and column position remain clear"}]
 
 **Example 2.12 (Bad - Header Corruption)**:
 Input: "<table><tr><th>Metric</th><th>2024</th><th>2024</th></tr><tr><td>Emissions</td><td>81</td><td>95</td></tr></table> Footnote: The second year column contains revised 2023 data."
-Output: [{"score": 0, "type": "Completeness", "name": "Table_Header_Corruption", "reason": "Both data columns are labeled 2024 even though the visible footnote identifies the second one as revised 2023 data"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Table_Structure_Corruption", "reason": "Both data columns are labeled 2024 even though the visible footnote identifies the second one as revised 2023 data"}]
 
 **Example 2.13 (Bad - Internal Table Structure)**:
 Input: "<table><tr><th>Date</th><th>Description</th><th>Amount</th><th>Balance</th><th>Charges</th></tr><tr><td>19 Jun</td><td>Payment</td><td>Vendor A</td><td></td><td>75.00</td><td>125.00</td><td></td></tr></table>"
@@ -598,7 +525,7 @@ Output: [{"score": 0, "type": "Completeness", "name": "Table_Structure_Corruptio
 
 **Example 2.14 (Bad - Table Layout)**:
 Input: "<table><tr><th>Name</th><th>Year</th><th>Score</th></tr></table>\nAlice\nBob\n2024\n2023\n91\n88"
-Output: [{"score": 0, "type": "Completeness", "name": "Table_Layout_Corruption", "reason": "The header is isolated in one table while the body is flattened into three disjoint lists, so names, years, and scores cannot be reliably paired"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Table_Structure_Corruption", "reason": "The header is isolated in one table while the body is flattened into three disjoint lists, so names, years, and scores cannot be reliably paired"}]
 
 **Example 2.15 (Bad - Extra Content in Table)**:
 Input: "<table><tr><th>Document</th><th>Date</th></tr><tr><td>Invoice 1158</td><td><img src='s3://internal-bucket/page-4.jpg'/></td></tr></table>"
@@ -613,7 +540,7 @@ Input:
 ```json
 {"name": "\u00b", "enabled": true}
 ```
-Output: [{"score": 0, "type": "Completeness", "name": "Code_Unparseable", "reason": "The JSON value contains the invalid Unicode escape \\u00b, which does not provide the required four hexadecimal digits"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Code_Structure_Corruption", "reason": "The JSON value contains the invalid Unicode escape \\u00b, which does not provide the required four hexadecimal digits"}]
 
 **Example 2.18 (Bad - Partial Code Loss)**:
 Input:
@@ -625,7 +552,7 @@ for i = 1:length(x)
         result = result + x(i);
 References
 ```
-Output: [{"score": 0, "type": "Completeness", "name": "Code_Partial_Loss", "reason": "The function is truncated inside nested control flow and the References section begins before the remaining logic and closing end statements"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Code_Missing", "reason": "The function is truncated inside nested control flow and the References section begins before the remaining logic and closing end statements"}]
 
 **Example 2.19 (Bad - Code Token Corruption)**:
 Input:
@@ -637,7 +564,7 @@ Output: [{"score": 0, "type": "Completeness", "name": "Code_Token_Corruption", "
 
 **Example 2.20 (Bad - Code Layout)**:
 Input: "int number1 = 1; // first value int number2 = 2; // second value\nint sum = number1 + number2;"
-Output: [{"score": 0, "type": "Completeness", "name": "Code_Layout_Corruption", "reason": "A lost line break places the number2 declaration inside the preceding // comment, changing the code structure"}]
+Output: [{"score": 0, "type": "Completeness", "name": "Code_Structure_Corruption", "reason": "A lost line break places the number2 declaration inside the preceding // comment, changing the code structure"}]
 
 **Example 2.21 (Bad - Extra Content in Code)**:
 Input:
@@ -671,7 +598,7 @@ Output: [{"score": 0, "type": "Effectiveness", "name": "Words_Stuck", "reason": 
 ---
 
 Mandatory final response shape reminder:
-{"statistics": {"formula_count": 0, "table_count": 0, "code_count": 0, "error_formula_count": 0, "error_table_count": 0, "error_code_count": 0, "Formula_Missing": 0, "Formula_Partial_Loss": 0, "Formula_Token_Corruption": 0, "Formula_Unparseable": 0, "Formula_Structure_Corruption": 0, "Formula_Layout_Corruption": 0, "Formula_Extra_Content": 0, "Table_Missing": 0, "Table_Unparseable": 0, "Table_Partial_Loss": 0, "Table_Cell_Corruption": 0, "Table_Header_Corruption": 0, "Table_Structure_Corruption": 0, "Table_Layout_Corruption": 0, "Table_Extra_Content": 0, "Code_Missing": 0, "Code_Unparseable": 0, "Code_Partial_Loss": 0, "Code_Token_Corruption": 0, "Code_Layout_Corruption": 0, "Code_Extra_Content": 0}, "findings": [{"score": 0/1, "type": "", "name": "", "reason": ""}]}
+{"statistics": {"formula_count": 0, "table_count": 0, "code_count": 0, "error_formula_count": 0, "error_table_count": 0, "error_code_count": 0, "Formula_Missing": 0, "Formula_Token_Corruption": 0, "Formula_Structure_Corruption": 0, "Formula_Extra_Content": 0, "Table_Missing": 0, "Table_Token_Corruption": 0, "Table_Structure_Corruption": 0, "Table_Extra_Content": 0, "Code_Missing": 0, "Code_Token_Corruption": 0, "Code_Structure_Corruption": 0, "Code_Extra_Content": 0}, "findings": [{"score": 0/1, "type": "", "name": "", "reason": ""}]}
 
 Return the JSON object only, with counts computed from the following input.
 

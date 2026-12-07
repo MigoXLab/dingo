@@ -5,6 +5,7 @@ import json
 import os
 import time
 import uuid
+from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, Generator, List, Optional
@@ -30,21 +31,15 @@ class LocalExecutor(ExecProto):
         self._full_field_written_count: int = 0
         self._file_written_count: Dict[str, int] = {}
 
-    def load_data(self) -> Generator[Data, None, None]:
-        """
-        Reads data from given path.
-
-        **Run in executor.**
-
-        Returns:
-            Generator[Data]
-        """
+    def load_data(self, *, output_path: Optional[str] = None) -> Generator[Data, None, None]:
+        """Read the dataset using the task output directory when supplied."""
         datasource_cls = datasource_map[self.input_args.dataset.source]
         dataset_cls = dataset_map[self.input_args.dataset.source]
 
         datasource: DataSource = datasource_cls(input_args=self.input_args)
         dataset: Dataset = dataset_cls(source=datasource)
-        return dataset.get_data()
+        run_output_path = self.input_args.output_path if output_path is None else output_path
+        return dataset.get_data_for_run(run_output_path)
 
     def execute(self) -> SummaryModel:
         log.setLevel(self.input_args.log_level)
@@ -80,13 +75,16 @@ class LocalExecutor(ExecProto):
             input_args=self.input_args.to_dict(),
         )
 
+        with closing(self.load_data(output_path=output_path)) as data_iter:
+            return self._evaluate(data_iter)
+
+    def _evaluate(self, data_iter: Generator[Data, None, None]) -> SummaryModel:
         # Evaluate data
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=self.input_args.executor.max_workers
         ) as thread_executor, concurrent.futures.ProcessPoolExecutor(
             max_workers=self.input_args.executor.max_workers
         ) as process_executor:
-            data_iter = self.load_data()
             data_iter = itertools.islice(
                 data_iter,
                 self.input_args.executor.start_index,

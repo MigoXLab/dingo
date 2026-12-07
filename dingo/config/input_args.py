@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationInfo, field_validator
 
 
 class DatasetHFConfigArgs(BaseModel):
@@ -16,6 +16,8 @@ class DatasetS3ConfigArgs(BaseModel):
 
 
 class DatasetSqlArgs(BaseModel):
+    model_config = {"validate_assignment": True}
+
     dialect: str = ''
     driver: str = ''
     username: str = ''
@@ -25,6 +27,17 @@ class DatasetSqlArgs(BaseModel):
     database: str = ''
     connect_args: str = ''  # 连接参数，如 ?charset=utf8mb4
     engine_args: str = ''  # SQLAlchemy 引擎参数，如 pool_recycle=1800&pool_pre_ping=true
+    export_jsonl: bool = False
+    delete_jsonl: bool = False
+
+    @field_validator("export_jsonl", "delete_jsonl")
+    @classmethod
+    def validate_jsonl_options(cls, value: bool, info: ValidationInfo) -> bool:
+        export_jsonl = value if info.field_name == "export_jsonl" else info.data.get("export_jsonl")
+        delete_jsonl = value if info.field_name == "delete_jsonl" else info.data.get("delete_jsonl")
+        if delete_jsonl and not export_jsonl:
+            raise ValueError("delete_jsonl=true requires export_jsonl=true")
+        return value
 
 
 class DatasetExcelArgs(BaseModel):
@@ -224,6 +237,8 @@ class InputArgs(BaseModel):
                     "database",
                     "connect_args",
                     "engine_args",
+                    "export_jsonl",
+                    "delete_jsonl",
                 },
                 "excel_config": {"sheet_name", "has_header"},
                 "csv_config": {

@@ -4,16 +4,21 @@ SQL Dataset 测试文件
 使用 SQLite 数据库进行简单测试（无需额外安装驱动）
 """
 
+import json
 import os
 import sqlite3
 import tempfile
 import uuid
 
 import pytest
+from pydantic import ValidationError
+from sqlalchemy import event
 
 from dingo.config import DatasetArgs, DatasetSqlArgs, InputArgs
+from dingo.data import datasource_map
 from dingo.data.dataset.sql import SqlDataset
 from dingo.data.datasource.sql import SqlDataSource
+from dingo.exec import LocalExecutor
 
 
 def create_test_database():
@@ -337,6 +342,133 @@ def test_invalid_port_raises_runtime_error():
     )
     with pytest.raises(RuntimeError, match="port"):
         SqlDataSource._build_connection_url(sql_config, {})
+
+
+@pytest.mark.parametrize("sql_config", [{"delete_jsonl": True}, {"export_jsonl": False, "delete_jsonl": True}])
+def test_sql_config_requires_export_to_delete_jsonl(sql_config):
+    with pytest.raises(ValidationError, match="delete_jsonl=true requires export_jsonl=true"):
+        InputArgs(dataset={"source": "sql", "sql_config": sql_config})
+
+
+def test_sql_config_rejects_invalid_jsonl_flag_assignments():
+    sql_config = DatasetSqlArgs()
+    with pytest.raises(ValidationError, match="delete_jsonl=true requires export_jsonl=true"):
+        sql_config.delete_jsonl = True
+    assert not sql_config.delete_jsonl
+
+    sql_config.export_jsonl = True
+    sql_config.delete_jsonl = True
+    with pytest.raises(ValidationError, match="delete_jsonl=true requires export_jsonl=true"):
+        sql_config.export_jsonl = False
+    assert sql_config.export_jsonl
+
+
+@pytest.mark.parametrize("delete_jsonl", [False, True])
+@pytest.mark.parametrize("evaluation_fails", [False, True])
+def test_sql_export_finishes_before_eval_and_honors_cleanup(
+    tmp_path, monkeypatch, delete_jsonl, evaluation_fails
+):
+    output_path = tmp_path / "output"
+    sql_config = DatasetSqlArgs(
+        dialect="sqlite", database=":memory:", export_jsonl=True, delete_jsonl=delete_jsonl
+    )
+    input_args = InputArgs(
+        input_path="SELECT 1 AS id, '第一行' AS content UNION ALL SELECT 2, '第二行' ORDER BY id",
+        output_path=str(output_path),
+        dataset=DatasetArgs(source="sql", format="jsonl", sql_config=sql_config),
+        executor={"start_index": 1, "end_index": 2},
+    )
+    engine = SqlDataSource._get_engine(sql_config)
+    closed_connections = []
+
+    def check_output_dir(connection, record):
+        assert output_path.is_dir()
+
+    event.listen(engine, "connect", check_output_dir)
+    event.listen(engine, "close", lambda connection, record: closed_connections.append(record))
+    monkeypatch.setattr(datasource_map["sql"], "_get_engine", staticmethod(lambda config: engine))
+    executor = LocalExecutor(input_args)
+    write_single_data = executor.write_single_data
+    export_file = output_path / "sql_export.jsonl"
+
+    def check_export(path, args, result_info):
+        assert len(closed_connections) == 1
+        assert [json.loads(line) for line in export_file.read_text(encoding="utf-8").splitlines()] == [
+            {"id": 1, "content": "第一行"}, {"id": 2, "content": "第二行"}
+        ]
+        assert result_info.raw_data == {"id": 2, "content": "第二行"}
+        if evaluation_fails:
+            raise RuntimeError("evaluation failed")
+        write_single_data(path, args, result_info)
+
+    monkeypatch.setattr(executor, "write_single_data", check_export)
+    if evaluation_fails:
+        with pytest.raises(RuntimeError, match="evaluation failed"):
+            executor.execute()
+    else:
+        assert executor.execute().total == 1
+    assert list(output_path.glob("sql_*.jsonl")) == ([] if delete_jsonl else [export_file])
+
+
+@pytest.mark.parametrize("export_jsonl", [False, True])
+def test_sql_export_can_run_without_saving_evaluation_results(tmp_path, export_jsonl):
+    output_path = tmp_path / "output"
+    input_args = InputArgs(
+        input_path="SELECT X'80FF' AS content",
+        output_path=str(output_path),
+        dataset=DatasetArgs(
+            source="sql",
+            format="jsonl",
+            sql_config=DatasetSqlArgs(dialect="sqlite", database=":memory:", export_jsonl=export_jsonl),
+        ),
+        executor={"result_save": {"bad": False}},
+    )
+    summary = LocalExecutor(input_args).execute()
+    assert summary.total == 1
+    assert summary.output_path == ""
+    assert input_args.output_path == str(output_path)
+    assert summary.input_args["dataset"]["sql_config"]["export_jsonl"] == export_jsonl
+    if export_jsonl:
+        export_file = output_path / "sql_export.jsonl"
+        assert list(output_path.iterdir()) == [export_file]
+        assert json.loads(export_file.read_text(encoding="utf-8")) == {"content": "gP8="}
+    else:
+        assert not output_path.exists()
+
+
+def test_sql_export_failure_removes_incomplete_file(tmp_path):
+    input_args = InputArgs(
+        input_path="SELECT 1 AS value UNION ALL SELECT 1e999",
+        output_path=str(tmp_path),
+        dataset=DatasetArgs(
+            source="sql", format="jsonl",
+            sql_config=DatasetSqlArgs(dialect="sqlite", database=":memory:", export_jsonl=True),
+        ),
+    )
+    with pytest.raises(ValueError, match="Out of range float values"):
+        LocalExecutor(input_args).execute()
+    assert not list(tmp_path.iterdir())
+
+
+def test_sql_dataset_preserves_an_existing_export(tmp_path):
+    export_file = tmp_path / "sql_export.jsonl"
+    existing_data = '{"id": 1}\n'
+    export_file.write_text(existing_data, encoding="utf-8")
+    input_args = InputArgs(
+        input_path="SELECT 2 AS id",
+        output_path=str(tmp_path),
+        dataset=DatasetArgs(
+            source="sql",
+            format="jsonl",
+            sql_config=DatasetSqlArgs(
+                dialect="sqlite", database=":memory:", export_jsonl=True, delete_jsonl=True
+            ),
+        ),
+    )
+    dataset = SqlDataset(source=SqlDataSource(input_args=input_args))
+    with pytest.raises(FileExistsError, match="sql_export.jsonl"):
+        list(dataset.get_data())
+    assert export_file.read_text(encoding="utf-8") == existing_data
 
 
 if __name__ == "__main__":

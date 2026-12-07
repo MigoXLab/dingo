@@ -38,7 +38,7 @@
 | format | str | `"json"` | Yes | 数据转换格式，完整列表见下文 |
 | hf_config | object | `{}` | Depends | Hugging Face 数据源配置，仅 `source="hugging_face"` 使用 |
 | s3_config | object | `{}` | Depends | S3/Ceph/MinIO 连接配置，`source="s3"` 或 `"repository_s3"` 使用 |
-| sql_config | object | `{}` | Depends | SQLAlchemy 连接配置，仅 `source="sql"` 使用 |
+| sql_config | object | `{}` | Depends | SQLAlchemy 连接和 JSONL 导出配置，仅 `source="sql"` 使用 |
 | excel_config | object | `{}` | Depends | Excel 读取配置，仅 `format="excel"` 使用 |
 | csv_config | object | `{}` | Depends | CSV 读取配置，仅 `format="csv"` 使用 |
 | parquet_config | object | `{}` | Depends | Parquet 读取配置，仅 `format="parquet"` 使用 |
@@ -125,6 +125,10 @@ S3 的 Bucket 从完整 `input_path` URI 中解析，不存在单独的 `s3_buck
 | database | str | `""` | Yes | 数据库名；SQLite 使用数据库文件路径 |
 | connect_args | str | `""` | No | URL 查询参数，例如 `charset=utf8mb4&connect_timeout=10` |
 | engine_args | str | `""` | No | 引擎参数，支持 `pool_pre_ping`、`pool_recycle`、`pool_size`、`max_overflow`、`pool_timeout` |
+| export_jsonl | bool | `false` | No | `true` 时，本地执行器先将完整查询结果下载到任务输出目录，再从 JSONL 文件质检 |
+| delete_jsonl | bool | `false` | No | 设为 `true` 时必须同时设置 `export_jsonl=true`，否则配置校验失败。开启后，质检正常结束或抛出异常时均删除本次下载的 JSONL。设为 `false` 时保留该文件 |
+
+下载文件固定为本次任务输出目录下的 `sql_export.jsonl`，包含 SQL 查询返回的数据，适用原始数据的存储权限要求。
 
 完整说明见 [SQL Dataset 使用指南](dataset/sql.md)。
 

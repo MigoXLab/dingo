@@ -95,7 +95,7 @@ Record-level bad rates for the 2,000-record WeChat corpus: 75/2,000 (3.75%) for
 
 * **WeChat images**: every dead image URL is a `*.wxapp.tc.qq.com` signed mini-program CDN link
   (`dis_k` signature + `dis_t` expiry) whose timestamp had already passed - expiry months
-  2026-06 to 2026-09 against a 2026-12 probe date. Re-probing with desktop / mobile user agents
+  three to six months before the 2026-12 probe date. Re-probing with desktop / mobile user agents
   and with or without `Referer` returns the same empty-body `403`, i.e. the source is gone
   rather than hotlink-protected; such URLs are now classified `signature_expired` without any
   request. The remaining hosts (`mmbiz.qpic.cn`, `mmecoa.qpic.cn`, `res.wx.qq.com`) produced no

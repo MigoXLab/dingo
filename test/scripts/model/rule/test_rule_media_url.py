@@ -4,6 +4,7 @@ Every HTTP call is mocked: the probe talks to ``requests.get`` only, so no test
 here touches the network.
 """
 
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -164,7 +165,9 @@ def test_expired_signature_covers_tencent_mini_program_image_cdn():
     assert get.call_count == 0
     assert outcome.state == "dead"
     assert outcome.reason == "signature_expired"
-    assert "2026-06-01" in outcome.detail
+    # The detail renders the expiry in the runner's local time, so compare
+    # against the same conversion instead of a hard-coded calendar day.
+    assert time.strftime("%Y-%m-%d", time.localtime(1780257150)) in outcome.detail
 
 
 # --- corpus contract -------------------------------------------------------

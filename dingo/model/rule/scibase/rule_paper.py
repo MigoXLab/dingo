@@ -361,6 +361,203 @@ def check_access_oa_status(
     return BaseFieldValidation._ok()
 
 
+def check_access_xinghe_repository_content_length(access_xinghe_repository_content_length: Any) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_content_length, int)
+        or isinstance(access_xinghe_repository_content_length, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_content_type(access_xinghe_repository_content_type: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_content_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_file_format(access_xinghe_repository_file_format: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_file_format, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_file_type(access_xinghe_repository_file_type: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_file_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_is_broken(access_xinghe_repository_is_broken: Any) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_is_broken, int)
+        or isinstance(access_xinghe_repository_is_broken, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_obtain_timestamp(
+    access_xinghe_repository_obtain_timestamp: Any,
+) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_obtain_timestamp, int)
+        or isinstance(access_xinghe_repository_obtain_timestamp, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer timestamp")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_origin_url(access_xinghe_repository_origin_url: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_origin_url, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: Any) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_page_cnt, int)
+        or isinstance(access_xinghe_repository_page_cnt, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_processed_path(access_xinghe_repository_processed_path: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_processed_path, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_citation_count(citation_count: Any) -> ValidationResult:
+    if not isinstance(citation_count, int) or isinstance(citation_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_citation_normalized_percentile(citation_normalized_percentile: Any) -> ValidationResult:
+    if not isinstance(citation_normalized_percentile, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationResult:
+    if not isinstance(cited_by_percentile_year, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_classifications(classifications: Any) -> ValidationResult:
+    if not isinstance(classifications, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_concepts(concepts: Any) -> ValidationResult:
+    if not isinstance(concepts, list) or not all(isinstance(item, dict) for item in concepts):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_fields_of_study(fields_of_study: Any) -> ValidationResult:
+    if not isinstance(fields_of_study, list) or not all(isinstance(item, dict) for item in fields_of_study):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_funding_information(funding_information: Any) -> ValidationResult:
+    if not isinstance(funding_information, list) or not all(isinstance(item, str) for item in funding_information):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_fwci(fwci: Any) -> ValidationResult:
+    if not isinstance(fwci, float):
+        return BaseFieldValidation._fail("wrong_type", "value must be a floating-point number")
+    return BaseFieldValidation._ok()
+
+
+def check_identifiers(identifiers: Any) -> ValidationResult:
+    if not isinstance(identifiers, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_indexed_in(indexed_in: Any) -> ValidationResult:
+    if not isinstance(indexed_in, list) or not all(isinstance(item, str) for item in indexed_in):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_influential_citation_count(influential_citation_count: Any) -> ValidationResult:
+    if not isinstance(influential_citation_count, int) or isinstance(influential_citation_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_keywords(keywords: Any) -> ValidationResult:
+    if not isinstance(keywords, list) or not all(isinstance(item, str) for item in keywords):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_primary_topic(primary_topic: Any) -> ValidationResult:
+    if not isinstance(primary_topic, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_publication_publisher(publication_publisher: Any) -> ValidationResult:
+    if (
+        not isinstance(publication_publisher, list)
+        or not all(isinstance(item, str) for item in publication_publisher)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_publication_venue_type(publication_venue_type: Any) -> ValidationResult:
+    if not isinstance(publication_venue_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_reference_count(reference_count: Any) -> ValidationResult:
+    if not isinstance(reference_count, int) or isinstance(reference_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    return BaseFieldValidation._ok()
+
+
+def check_s2fieldsofstudy(s2fieldsofstudy: Any) -> ValidationResult:
+    if not isinstance(s2fieldsofstudy, list) or not all(isinstance(item, dict) for item in s2fieldsofstudy):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_topics(topics: Any) -> ValidationResult:
+    if not isinstance(topics, list) or not all(isinstance(item, dict) for item in topics):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_track_id(track_id: Any) -> ValidationResult:
+    if not isinstance(track_id, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_type(paper_type: Any) -> ValidationResult:
+    if not isinstance(paper_type, list) or not all(isinstance(item, str) for item in paper_type):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_unique_id(unique_id: Any) -> ValidationResult:
+    if not isinstance(unique_id, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
 @Model.rule_register("QUALITY_BAD_EFFECTIVENESS", ["xinghe", "quanliang"])
 class RulePaperFieldValidation(BaseFieldValidation):
     _metric_info = {
@@ -437,6 +634,60 @@ class RulePaperFieldValidation(BaseFieldValidation):
         ),
         "primary_location": lambda record: check_primary_location(record.get("primary_location")),
         "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location")),
+        "access_xinghe_repository_content_length": lambda record: check_access_xinghe_repository_content_length(
+            record.get("access_xinghe_repository_content_length"),
+        ),
+        "access_xinghe_repository_content_type": lambda record: check_access_xinghe_repository_content_type(
+            record.get("access_xinghe_repository_content_type"),
+        ),
+        "access_xinghe_repository_file_format": lambda record: check_access_xinghe_repository_file_format(
+            record.get("access_xinghe_repository_file_format"),
+        ),
+        "access_xinghe_repository_file_type": lambda record: check_access_xinghe_repository_file_type(
+            record.get("access_xinghe_repository_file_type"),
+        ),
+        "access_xinghe_repository_is_broken": lambda record: check_access_xinghe_repository_is_broken(
+            record.get("access_xinghe_repository_is_broken"),
+        ),
+        "access_xinghe_repository_obtain_timestamp": lambda record: check_access_xinghe_repository_obtain_timestamp(
+            record.get("access_xinghe_repository_obtain_timestamp"),
+        ),
+        "access_xinghe_repository_origin_url": lambda record: check_access_xinghe_repository_origin_url(
+            record.get("access_xinghe_repository_origin_url"),
+        ),
+        "access_xinghe_repository_page_cnt": lambda record: check_access_xinghe_repository_page_cnt(
+            record.get("access_xinghe_repository_page_cnt"),
+        ),
+        "access_xinghe_repository_processed_path": lambda record: check_access_xinghe_repository_processed_path(
+            record.get("access_xinghe_repository_processed_path"),
+        ),
+        "citation_count": lambda record: check_citation_count(record.get("citation_count")),
+        "citation_normalized_percentile": lambda record: check_citation_normalized_percentile(
+            record.get("citation_normalized_percentile"),
+        ),
+        "cited_by_percentile_year": lambda record: check_cited_by_percentile_year(
+            record.get("cited_by_percentile_year"),
+        ),
+        "classifications": lambda record: check_classifications(record.get("classifications")),
+        "concepts": lambda record: check_concepts(record.get("concepts")),
+        "fieldsOfStudy": lambda record: check_fields_of_study(record.get("fieldsOfStudy")),
+        "funding_information": lambda record: check_funding_information(record.get("funding_information")),
+        "fwci": lambda record: check_fwci(record.get("fwci")),
+        "identifiers": lambda record: check_identifiers(record.get("identifiers")),
+        "indexed_in": lambda record: check_indexed_in(record.get("indexed_in")),
+        "influential_citation_count": lambda record: check_influential_citation_count(
+            record.get("influential_citation_count"),
+        ),
+        "keywords": lambda record: check_keywords(record.get("keywords")),
+        "primary_topic": lambda record: check_primary_topic(record.get("primary_topic")),
+        "publication_publisher": lambda record: check_publication_publisher(record.get("publication_publisher")),
+        "publication_venue_type": lambda record: check_publication_venue_type(record.get("publication_venue_type")),
+        "reference_count": lambda record: check_reference_count(record.get("reference_count")),
+        "s2fieldsofstudy": lambda record: check_s2fieldsofstudy(record.get("s2fieldsofstudy")),
+        "topics": lambda record: check_topics(record.get("topics")),
+        "track_id": lambda record: check_track_id(record.get("track_id")),
+        "type": lambda record: check_type(record.get("type")),
+        "unique_id": lambda record: check_unique_id(record.get("unique_id")),
     }
 
     _required_fields = []

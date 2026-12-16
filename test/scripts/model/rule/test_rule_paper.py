@@ -29,17 +29,18 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     }
     assert quanliang_only_fields <= quanliang.field_validators.keys()
     assert quanliang_only_fields.isdisjoint(paper.field_validators)
+    paper_overrides = {
+        "check_access_is_oa", "check_access_oa_status", "check_locations",
+    }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
             if name.startswith("check_"):
-                if module is rule_paper and name in {
-                    "check_access_is_oa", "check_access_oa_status", "check_locations",
-                    "check_metadata_quality_tag", "check_resources",
-                }:
-                    assert check is not getattr(base_check_paper, name, None)
+                shared_check = getattr(base_check_paper, name, None)
+                if module is rule_paper and (shared_check is None or name in paper_overrides):
+                    assert check is not shared_check
                     assert check.__module__ == rule_paper.__name__
                     continue
-                assert check is getattr(base_check_paper, name)
+                assert check is shared_check
                 assert check.__module__ == base_check_paper.__name__
 
     data_path = Path(__file__).parents[3] / "data/scibase/rule_quanliang_cases.jsonl"
@@ -55,6 +56,30 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
         assert result.status is row["expected_status"], row["case"]
         assert result.label == row["expected_labels"], row["case"]
         assert (result.reason or []) == row["expected_reasons"], row["case"]
+
+
+@pytest.mark.parametrize(
+    "field, valid, invalid",
+    [
+        ("track_id", "", None),
+        ("access_xinghe_repository_origin_url", "any string", 42),
+        ("citation_count", -1, True),
+        ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
+        ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, 1_700_000_000.0),
+        ("fwci", 1.0, 1),
+        ("identifiers", {}, "{}"),
+        ("fieldsOfStudy", [{}], [{}, "Physics"]),
+        ("type", [], ["article", 1]),
+    ],
+)
+def test_paper_added_field_type_validation(field, valid, invalid):
+    model = rule_paper.RulePaperFieldValidation()
+    assert field in model.dynamic_config.key_list
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    assert model.eval(Data(**{field: valid})).status is False
+    assert model.eval(Data(**{field: invalid})).label == [f"{field}.wrong_type"]
+    assert model.eval(Data()).label == [f"{field}.missing_field"]
 
 
 @pytest.mark.parametrize(

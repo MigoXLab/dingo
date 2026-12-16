@@ -45,7 +45,23 @@
 | `access_xinghe_repository_model_version` | 5 |
 | `primary_location` | 4 |
 | `best_oa_location` | 4 |
-| **合计** | **299** |
+| 下表中的 30 个类型校验字段 | 60（每个字段 2 个） |
+| **合计** | **359** |
+
+## 仅校验类型的字段
+
+下列字段缺失时标记 `missing_field`，值的类型不符时标记 `wrong_type`。`null` 和序列化后的数字、对象或列表字符串不会转换。空字符串、空对象和空列表在类型匹配时通过。列表同时检查每个元素的类型，对象内部字段不作校验。
+
+| 飞书字段类型 | 校验要求 | 字段 |
+|---|---|---|
+| String | 字符串 | `access_xinghe_repository_content_type`、`access_xinghe_repository_file_format`、`access_xinghe_repository_file_type`、`access_xinghe_repository_origin_url`、`access_xinghe_repository_processed_path`、`publication_venue_type`、`track_id`、`unique_id` |
+| Integer | 整数，布尔值按类型错误处理 | `access_xinghe_repository_is_broken`、`access_xinghe_repository_page_cnt`、`citation_count`、`influential_citation_count`、`reference_count` |
+| long | 整数，布尔值按类型错误处理 | `access_xinghe_repository_content_length` |
+| timestamp (seconds) | 整数，布尔值按类型错误处理 | `access_xinghe_repository_obtain_timestamp` |
+| Float | 浮点数 | `fwci` |
+| Object | 字典 | `citation_normalized_percentile`、`cited_by_percentile_year`、`classifications`、`identifiers`、`primary_topic` |
+| List[object] | 字典列表 | `concepts`、`fieldsOfStudy`、`s2fieldsofstudy`、`topics` |
+| List[string] | 字符串列表 | `funding_information`、`indexed_in`、`keywords`、`publication_publisher`、`type` |
 
 ## metadata_type
 

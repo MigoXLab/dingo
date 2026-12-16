@@ -64,7 +64,11 @@ _PLAYER_SHELLS = (("mp.weixin.qq.com", "/mp/readtemplate"),
 _TENCENT_GETINFO = "https://h5vv6.video.qq.com/getinfo"
 
 _TRANSIENT_STATUS = frozenset({429, 500, 502, 503, 504})
-_SIGNATURE_PARAMS = ("sign", "signature", "token", "auth_key", "wssecret", "dis_sign")
+# Tencent CDN hosts sign with ``dis_k`` + ``dis_t``; the mini-program image CDN
+# (``*.wxapp.tc.qq.com``) sends only ``dis_k``, while ``mpvideo.qpic.cn`` also
+# adds an ``auth_key`` alias. Missing ``dis_k`` turns every expired mini-program
+# image into a pointless HTTP 403 instead of a request-free verdict.
+_SIGNATURE_PARAMS = ("sign", "signature", "token", "auth_key", "wssecret", "dis_sign", "dis_k")
 _EXPIRY_PARAMS = ("dis_t", "expire", "expires", "deadline", "t")
 _DNS_MARKERS = ("name or service not known", "nodename nor servname", "failed to resolve",
                 "getaddrinfo failed", "name resolution")

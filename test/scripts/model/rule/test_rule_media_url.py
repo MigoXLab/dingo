@@ -154,6 +154,19 @@ def test_expired_signature_rejects_implausible_epochs():
     assert expired_signature_reason("https://a.cn/x?sign=abc&t=cafe", now=1800000000) == ""
 
 
+def test_expired_signature_covers_tencent_mini_program_image_cdn():
+    """``*.wxapp.tc.qq.com`` signs with ``dis_k`` alone -- it sends no ``auth_key`` alias."""
+    url = ("http://320.wxapp.tc.qq.com/320/20304/stodownload?m=b9e6b96d&filekey=30350201&hy=SZ"
+           "&storeid=26a1c708&bizid=1023&dis_k=ab590457bcf970c5&dis_t=1780257150")
+    assert expired_signature_reason(url, now=1790000000)
+    with patch("requests.get") as get:
+        outcome = check_media_url(url, expect="image")
+    assert get.call_count == 0
+    assert outcome.state == "dead"
+    assert outcome.reason == "signature_expired"
+    assert "2026-06-01" in outcome.detail
+
+
 # --- corpus contract -------------------------------------------------------
 
 

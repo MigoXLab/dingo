@@ -180,7 +180,8 @@ class RuleImageLinkAccessible(BaseMediaLinkRule):
         "paper_title": "",
         "paper_url": "",
         "paper_authors": "Internal Implementation",
-        "evaluation_results": "",
+        "evaluation_results": "docs/eval/rule/media_link_accessibility.md",
+        "examples": "examples/media_link/eval_image_link.py",
     }
 
     expected_media = "image"
@@ -213,7 +214,8 @@ class RuleVideoLinkAccessible(BaseMediaLinkRule):
         "paper_title": "",
         "paper_url": "",
         "paper_authors": "Internal Implementation",
-        "evaluation_results": "",
+        "evaluation_results": "docs/eval/rule/media_link_accessibility.md",
+        "examples": "examples/media_link/eval_video_link.py",
     }
 
     expected_media = "video"

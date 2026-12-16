@@ -24,6 +24,11 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert paper.dynamic_config.key_list is not quanliang.dynamic_config.key_list
     assert paper.dynamic_config.key_list == list(paper.field_validators)
     assert quanliang.dynamic_config.key_list == list(quanliang.field_validators)
+    quanliang_only_fields = {
+        "isbns", "isbn13", "contributors", "publication_pages", "grade_class", "grade", "supplementary_material",
+    }
+    assert quanliang_only_fields <= quanliang.field_validators.keys()
+    assert quanliang_only_fields.isdisjoint(paper.field_validators)
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
             if name.startswith("check_"):

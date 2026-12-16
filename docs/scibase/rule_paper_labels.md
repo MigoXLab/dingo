@@ -19,13 +19,10 @@
 | `metadata_type` | 5 |
 | `metadata_quality_tag` | 6 |
 | `doi` | 6 |
-| `isbns` | 4 |
-| `isbn13` | 4 |
 | `title` | 36 |
 | `abstract` | 45 |
 | `language` | 4 |
 | `author` | 10 |
-| `contributors` | 4 |
 | `resources` | 23 |
 | `locations` | 22 |
 | `access_is_oa` | 5 |
@@ -37,14 +34,10 @@
 | `publication_venue_biblio_volume` | 4 |
 | `publication_venue_biblio_issue` | 4 |
 | `publication_venue_biblio_pages` | 6 |
-| `publication_pages` | 3 |
 | `publication_venue_name_unified` | 5 |
-| `grade_class` | 4 |
-| `grade` | 5 |
 | `references` | 23 |
 | `related_works` | 23 |
 | `citations` | 23 |
-| `supplementary_material` | 4 |
 | `cited_by_api_url` | 4 |
 | `access_xinghe_repository_sha256` | 4 |
 | `access_xinghe_repository_origin_path` | 3 |
@@ -52,7 +45,7 @@
 | `access_xinghe_repository_model_version` | 5 |
 | `primary_location` | 4 |
 | `best_oa_location` | 4 |
-| **合计** | **327** |
+| **合计** | **299** |
 
 ## metadata_type
 
@@ -93,24 +86,6 @@
 | `not_lowercase` | 不是小写字母 | 若 DOI 不是小写，则标记。 |
 | `format_invalid` | 格式不符合要求 | DOI 去除首尾空白后不符合 `10.<4～9 位数字>/<非空后缀>`；后缀不能含空白或竖线，DOI URL 也不符合。 |
 | `error_prefix` | 前缀不符合要求 | 提取 DOI 的 `/` 前缀；命中 3 个测试前缀 `10.0000`、`10.0001`、`10.5555` 时标记。 |
-
-## isbns
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `isbns` 字段。 |
-| `wrong_type` | 字段类型错误 | 值不是字符串列表时标记。 |
-| `empty` | 值为空 | 若电子书 ISBN 列表为空，则标记。 |
-| `invalid_format` | 格式不符合要求 | 列表中至少一个值不是有效 ISBN-10 或 ISBN-13：ISBN-10 须为 9 位数字加数字/`X` 校验位；ISBN-13 须为 13 位数字、以 `978`/`979` 开头，并通过校验位计算。 |
-
-## isbn13
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `isbn13` 字段。 |
-| `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
-| `empty` | 值为空 | 若电子书 ISBN13 为空，则标记。 |
-| `invalid_format` | 格式不符合要求 | 值不是有效 ISBN-13：须为 13 位数字、以 `978` 或 `979` 开头，并通过校验位计算。 |
 
 ## title
 
@@ -226,15 +201,6 @@
 | `multiple_names` | 单项疑似包含多个作者名 | 单个 `author[].name` 命中多人名信号，如末尾 `et al.`/“等”、连接词 `and`/“和”/“与”/“及”/顿号、分号或竖线、`Alice&Bob`、中西文逗号分隔的两个人名、多个逗号，或多个中文姓名由空白分隔。该规则以高召回方式生成候选。 |
 | `invalid_separator` | 包含非法分隔符 | 作者名包含竖线、英文/中文分号，或连续两个英文/中文逗号，如 `Alice; Bob`、`张三，，李四`。 |
 | `invalid_orcid` | ORCID 不合法 | 非空 ORCID 不符合 `https://orcid.org/0000-0000-0000-000X` 形式，或未通过 MOD 11-2 校验位计算；空字符串允许。 |
-
-## contributors
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `contributors` 字段。 |
-| `wrong_type` | 字段类型错误 | 值不是字符串列表时标记。 |
-| `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_separator` | 包含非法分隔符 | 若姓名包含非法分隔符，则标记。 |
 
 ## resources
 
@@ -377,14 +343,6 @@
 | `out_of_range` | 数值超出有效范围 | 若页码不是正数，则标记。 |
 | `page_order` | 页码顺序错误 | 若起始页大于结束页，则标记。 |
 
-## publication_pages
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_pages` 字段。 |
-| `wrong_type` | 字段类型错误 | 值的类型不是整数时标记。 |
-| `out_of_range` | 数值超出有效范围 | 若页数不大于 0，则标记。 |
-
 ## publication_venue_name_unified
 
 | Label 名 | 中文名称 | 标签含义 |
@@ -394,25 +352,6 @@
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
 | `missing_dependency` | 缺少依赖字段 | 若缺少期刊原始名称，无法校验，则标记。 |
 | `mismatch` | 值与预期不一致 | 若与预期统一名称不一致，则标记。 |
-
-## grade_class
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `grade_class` 字段。 |
-| `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
-| `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `unsupported_value` | 值不在限定范围内 | 值须属于 5 个限定值之一：`k12`、`higher-edu`、`vocational-edu`、`other` 或空字符串。 |
-
-## grade
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `grade` 字段。 |
-| `wrong_type` | 字段类型错误 | 检查当前字段与 `grade_class` 是否均为字符串。 |
-| `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `unsupported_value` | 值不在限定范围内 | 值须属于 4 个限定值之一：`小学`、`初中`、`高中` 或空字符串。 |
-| `grade_mismatch` | 年级与教育类型不匹配 | 若非 K12 类型设置了年级，则标记。 |
 
 ## references
 
@@ -497,15 +436,6 @@
 | `id_not_lowercase` | 标识符字母大小写不符合要求 | 若DOI 不是小写，则标记。 |
 | `id_format_invalid` | 标识符格式不符合要求 | 若DOI 格式错误，则标记。 |
 | `id_error_prefix` | 标识符前缀不符合要求 | 当标识符类型为 DOI 时，检查前缀是否命中 3 个测试前缀：`10.0000`、`10.0001`、`10.5555`。 |
-
-## supplementary_material
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 检查输入对象中是否存在 `supplementary_material` 字段。 |
-| `wrong_type` | 字段类型错误 | 检查值是否为列表，并逐项检查列表项及其属性类型。 |
-| `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_keys` | key 不符合要求 | 若列表项字段不符合要求，则标记。 |
 
 ## cited_by_api_url
 

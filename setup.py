@@ -49,6 +49,7 @@ setup(
     package_data={
         "dingo.retrieval.tasks": ["*.json"],
         "dingo.model.rule.repository_code_quality.rules": ["config/*.yar", "config/*.json"],
+        "dingo.model.rule.scibase": ["assets/paper_file_types.json"],
     },
     include_package_data=True,
     classifiers=[

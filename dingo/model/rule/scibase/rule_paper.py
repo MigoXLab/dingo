@@ -1,16 +1,39 @@
 """Paper metadata validation with independently configurable field checks."""
 
+import json
+from math import isfinite
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
-from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_oa_url, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
-                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256, check_author, check_best_oa_location, check_citations,
-                                                       check_cited_by_api_url, check_contributors, check_doi, check_grade, check_grade_class, check_isbn13, check_isbns, check_language,
-                                                       check_metadata_type, check_primary_location, check_publication_pages, check_publication_published_date, check_publication_published_year,
-                                                       check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
-                                                       check_publication_venue_name_unified, check_references, check_related_works, check_supplementary_material, check_title)
+from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
+                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256)
+from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
+from dingo.model.rule.scibase.base_check_paper import (check_best_oa_location, check_citations, check_cited_by_api_url, check_doi, check_language, check_metadata_type, check_primary_location,
+                                                       check_publication_published_date, check_publication_published_year, check_publication_venue_biblio_issue, check_publication_venue_biblio_pages,
+                                                       check_publication_venue_biblio_volume, check_publication_venue_issn, check_publication_venue_name_unified, check_references, check_related_works,
+                                                       check_title)
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
+
+with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encoding="utf-8") as registry_file:
+    _FILE_TYPE_REGISTRY = json.load(registry_file)
+_MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
+# The field definitions also name html and ogg, which lack libmagic extension annotations.
+_FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
+
+
+def _check_url(value: str) -> bool:
+    """Return whether a string is an absolute HTTP(S) URL with a host."""
+    if not URL_RE.fullmatch(value) or any(char in value for char in "\r\n\t"):
+        return False
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return bool(parsed.hostname) and not any(char.isspace() for char in parsed.netloc)
 
 
 def check_metadata_quality_tag(
@@ -46,17 +69,15 @@ def check_metadata_quality_tag(
     return BaseFieldValidation._ok()
 
 
+def check_author(author: Any) -> ValidationResult:
+    """Allow a paper with no authors and reuse the checks for author entries."""
+    if isinstance(author, list) and not author:
+        return BaseFieldValidation._ok()
+    return _check_shared_author(author)
+
+
 def check_resources(resources: Any) -> ValidationResult:
     """Validate resource objects and their required fields and relationships."""
-    def _check_resource_url(resource_url: Any) -> ValidationResult:
-        if not isinstance(resource_url, str):
-            return BaseFieldValidation._fail("resource_url.wrong_type", "resource_url must be a string")
-        if not resource_url.strip():
-            return BaseFieldValidation._fail("resource_url.empty", "resource_url must not be empty or whitespace-only")
-        if not URL_RE.fullmatch(resource_url):
-            return BaseFieldValidation._fail("resource_url.invalid_url", "resource_url must be an http(s) URL")
-        return BaseFieldValidation._ok()
-
     def _check_resource_name(resource_name: Any) -> ValidationResult:
         if not isinstance(resource_name, str):
             return BaseFieldValidation._fail("resource_name.wrong_type", "resource_name must be a string")
@@ -102,7 +123,10 @@ def check_resources(resources: Any) -> ValidationResult:
                 "resource_type.empty", "resource_type must not be empty",
             )
 
-        allowed = {"code", "dataset", "supplementary_material", "other"}
+        allowed = {
+            "code", "dataset", "model", "notebook", "runtime_environment", "experimental_workflow",
+            "documentation", "supplementary_material", "source_data", "other",
+        }
         labels: list[str] = []
         detail_reasons: list[str] = []
         if any(entry != entry.lower() for entry in resource_type):
@@ -110,9 +134,7 @@ def check_resources(resources: Any) -> ValidationResult:
             detail_reasons.append("resource_type elements must be lowercase")
         if any(entry not in allowed for entry in resource_type):
             labels.append("resource_type.unsupported_value")
-            detail_reasons.append(
-                "resource_type elements must be one of 'code', 'dataset', 'supplementary_material' or 'other'",
-            )
+            detail_reasons.append(f"resource_type elements must be one of {', '.join(sorted(allowed))}")
         values = set(resource_type)
         if len(values) != len(resource_type):
             labels.append("resource_type.duplicate")
@@ -128,7 +150,8 @@ def check_resources(resources: Any) -> ValidationResult:
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
 
     required_keys = (
-        "resource_url", "resource_name", "resource_path", "resource_type", "resource_download_status",
+        "resource_original_url", "resource_download_url", "resource_name", "resource_path",
+        "resource_type", "resource_download_status",
     )
     error_labels: list[str] = []
     reasons: list[str] = []
@@ -143,8 +166,21 @@ def check_resources(resources: Any) -> ValidationResult:
                 reasons.append(f"item[{idx}] missing key '{key}'")
                 continue
             value = item[key]
-            if key == "resource_url":
-                invalid, labels, detail_reasons = _check_resource_url(value)
+            if key in ("resource_original_url", "resource_download_url"):
+                if not isinstance(value, str):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.wrong_type", f"{key} must be a string",
+                    )
+                elif key == "resource_original_url" and not value.strip():
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.empty", f"{key} must not be empty or whitespace-only",
+                    )
+                elif value != "" and not _check_url(value):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.invalid_url", f"{key} must be an http(s) URL",
+                    )
+                else:
+                    continue
             elif key == "resource_name":
                 invalid, labels, detail_reasons = _check_resource_name(value)
             elif key == "resource_path":
@@ -162,6 +198,7 @@ def check_resources(resources: Any) -> ValidationResult:
 
 
 def check_locations(locations: Any) -> ValidationResult:
+    """Validate paper location objects; missing fields are handled by eval()."""
     def _check_is_oa(is_oa: Any) -> ValidationResult:
         """Validate the string enum used by locations[].is_oa."""
         if is_oa is None:
@@ -176,7 +213,6 @@ def check_locations(locations: Any) -> ValidationResult:
             )
         return BaseFieldValidation._ok()
 
-    """Validate paper location objects; missing fields are handled by eval()."""
     def _check_license(license_value: Any) -> ValidationResult:
         if license_value is None:
             return BaseFieldValidation._fail("license.null", "license is null")
@@ -203,16 +239,48 @@ def check_locations(locations: Any) -> ValidationResult:
             return BaseFieldValidation._fail("source.wrong_type", "source must be an object")
         if not source:
             return BaseFieldValidation._fail("source.empty", "source cannot be an empty object")
-        required_keys = (
-            "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
-            "listed_in", "type", "host_organization", "host_organization_name",
-            "host_organization_lineage", "host_organization_lineage_names",
-        )
-        missing = [key for key in required_keys if key not in source]
-        return (
-            bool(missing), ["source.missing_key"] * len(missing),
-            [f"source missing key '{key}'" for key in missing],
-        )
+        field_types = {
+            "id": str,
+            "display_name": str,
+            "issn_l": str,
+            "issn": list,
+            "is_oa": bool,
+            "is_in_doaj": bool,
+            "is_core": bool,
+            "listed_in": list,
+            "type": str,
+            "host_organization": str,
+            "host_organization_name": str,
+            "host_organization_lineage": list,
+            "host_organization_lineage_names": list,
+        }
+        nullable_keys = {"issn_l", "issn", "host_organization", "host_organization_name"}
+        type_names = {str: "a string", bool: "a boolean", list: "a list of strings"}
+        labels: list[str] = []
+        reasons: list[str] = []
+        for key, expected_type in field_types.items():
+            if key not in source:
+                labels.append("source.missing_key")
+                reasons.append(f"source missing key '{key}'")
+                continue
+            value = source[key]
+            if value is None and key in nullable_keys:
+                continue
+            if expected_type is bool and isinstance(value, int) and value in (0, 1):
+                continue
+            if not isinstance(value, expected_type) or (
+                expected_type is list and not all(isinstance(entry, str) for entry in value)
+            ):
+                labels.append(f"source.{key}.wrong_type")
+                reasons.append(f"source.{key} must be {type_names[expected_type]}")
+        return bool(labels), labels, reasons
+
+    def _check_meta_db_name(meta_db_name: Any) -> ValidationResult:
+        if not isinstance(meta_db_name, str):
+            return BaseFieldValidation._fail("meta_db_name.wrong_type", "meta_db_name must be a string")
+        if not meta_db_name.strip():
+            return BaseFieldValidation._fail("meta_db_name.empty", "meta_db_name must not be empty or whitespace-only")
+        return BaseFieldValidation._ok()
 
     def _check_version(version: Any) -> ValidationResult:
         if version is None:
@@ -280,10 +348,8 @@ def check_locations(locations: Any) -> ValidationResult:
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(locations, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
-    required_keys = (
-        "license", "is_oa", "pdf_url", "landing_page_url", "source_url",
-        "origin_url", "source", "version", "is_published", "is_accepted", "meta_db_name",
-    )
+    url_keys = ("pdf_url", "landing_page_url", "source_url", "origin_url")
+    required_keys = ("license", "is_oa", *url_keys, "source", "version", "is_published", "is_accepted", "meta_db_name")
     error_labels: list[str] = []
     reasons: list[str] = []
     for idx, item in enumerate(locations):
@@ -304,6 +370,18 @@ def check_locations(locations: Any) -> ValidationResult:
                 invalid, labels, detail_reasons = _check_license(item[key])
             elif key == "is_oa":
                 invalid, labels, detail_reasons = _check_is_oa(item[key])
+            elif key in url_keys:
+                value = item[key]
+                if not isinstance(value, str):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.wrong_type", f"{key} must be a string",
+                    )
+                elif value != "" and not _check_url(value):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.invalid_url", f"{key} must be an http(s) URL",
+                    )
+                else:
+                    continue
             elif key == "source":
                 invalid, labels, detail_reasons = _check_source(item[key])
             elif key == "version":
@@ -313,10 +391,13 @@ def check_locations(locations: Any) -> ValidationResult:
             elif key == "is_accepted":
                 invalid, labels, detail_reasons = _check_is_accepted(item[key], item.get("version"))
             else:
-                continue
+                invalid, labels, detail_reasons = _check_meta_db_name(item[key])
             if invalid:
                 error_labels.extend(labels)
                 reasons.extend(f"item[{idx}].{reason}" for reason in detail_reasons)
+        if all(item.get(key) == "" for key in url_keys):
+            error_labels.append("urls.empty")
+            reasons.append(f"item[{idx}] must have at least one non-empty URL among {', '.join(url_keys)}")
     return bool(error_labels), error_labels, reasons
 
 
@@ -361,6 +442,299 @@ def check_access_oa_status(
     return BaseFieldValidation._ok()
 
 
+def check_access_oa_url(access_oa_url: Any) -> ValidationResult:
+    """Validate the single OA URL used by paper records."""
+    if access_oa_url is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(access_oa_url, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_oa_url != "" and not _check_url(access_oa_url):
+        return BaseFieldValidation._fail("invalid_url", "value must be an http(s) URL")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_content_length(access_xinghe_repository_content_length: Any) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_content_length, int)
+        or isinstance(access_xinghe_repository_content_length, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_content_length < 0:
+        return BaseFieldValidation._fail("out_of_range", "content length must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_content_type(access_xinghe_repository_content_type: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_content_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_content_type.lower() not in _MIME_TYPES:
+        return BaseFieldValidation._fail("unsupported_value", "value must be a MIME type listed by mimetype.io")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_file_format(access_xinghe_repository_file_format: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_file_format, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_format.lower() not in _FILE_FORMATS:
+        return BaseFieldValidation._fail("unsupported_value", "value must be a supported file format or 'unknown'")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_file_type(access_xinghe_repository_file_type: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_file_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_type not in {"paper", "ebook", "textbook", "patent", "report", "other"}:
+        return BaseFieldValidation._fail(
+            "unsupported_value", "value must be one of paper, ebook, textbook, patent, report or other",
+        )
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_is_broken(access_xinghe_repository_is_broken: Any) -> ValidationResult:
+    if access_xinghe_repository_is_broken is None:
+        return BaseFieldValidation._ok()
+    if (
+        not isinstance(access_xinghe_repository_is_broken, int)
+        or isinstance(access_xinghe_repository_is_broken, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_is_broken not in (0, 1, 2, 3):
+        return BaseFieldValidation._fail("unsupported_value", "value must be 0, 1, 2 or 3")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_obtain_timestamp(
+    access_xinghe_repository_obtain_timestamp: Any,
+) -> ValidationResult:
+    if (
+        not isinstance(access_xinghe_repository_obtain_timestamp, (int, float))
+        or isinstance(access_xinghe_repository_obtain_timestamp, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be a numeric timestamp in Unix seconds")
+    if (
+        isinstance(access_xinghe_repository_obtain_timestamp, float)
+        and not isfinite(access_xinghe_repository_obtain_timestamp)
+    ):
+        return BaseFieldValidation._fail("out_of_range", "timestamp must be finite")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_origin_url(access_xinghe_repository_origin_url: Any) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_origin_url, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_origin_url and not _check_url(access_xinghe_repository_origin_url):
+        return BaseFieldValidation._fail("invalid_url", "value must be an http(s) URL when present")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: Any) -> ValidationResult:
+    if access_xinghe_repository_page_cnt is None:
+        return BaseFieldValidation._ok()
+    if (
+        not isinstance(access_xinghe_repository_page_cnt, int)
+        or isinstance(access_xinghe_repository_page_cnt, bool)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_page_cnt < 0:
+        return BaseFieldValidation._fail("out_of_range", "page count must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_processed_path(
+    access_xinghe_repository_processed_path: Any, access_xinghe_repository_process_status: Any = None,
+) -> ValidationResult:
+    if not isinstance(access_xinghe_repository_processed_path, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    status = access_xinghe_repository_process_status
+    processed = status == "1" or (type(status) is int and status == 1)
+    if processed and not access_xinghe_repository_processed_path.strip():
+        return BaseFieldValidation._fail("required", "value is required when process_status=1")
+    return BaseFieldValidation._ok()
+
+
+def check_citation_count(citation_count: Any) -> ValidationResult:
+    if not isinstance(citation_count, int) or isinstance(citation_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if citation_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "citation count must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_citation_normalized_percentile(citation_normalized_percentile: Any) -> ValidationResult:
+    if citation_normalized_percentile is None:
+        return BaseFieldValidation._ok()
+    if not isinstance(citation_normalized_percentile, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if "value" in citation_normalized_percentile:
+        value = citation_normalized_percentile["value"]
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
+        if not 0 <= value <= 1:
+            return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
+    for key in ("is_in_top_1_percent", "is_in_top_10_percent"):
+        if key in citation_normalized_percentile and not isinstance(citation_normalized_percentile[key], bool):
+            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be a boolean")
+    return BaseFieldValidation._ok()
+
+
+def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationResult:
+    if cited_by_percentile_year is None:
+        return BaseFieldValidation._ok()
+    if not isinstance(cited_by_percentile_year, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    for key in ("min", "max"):
+        if key not in cited_by_percentile_year:
+            continue
+        value = cited_by_percentile_year[key]
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be numeric")
+        if not 0 <= value <= 100:
+            return BaseFieldValidation._fail(f"{key}.out_of_range", f"{key} must be between 0 and 100")
+    min_percentile = cited_by_percentile_year.get("min")
+    max_percentile = cited_by_percentile_year.get("max")
+    if min_percentile is not None and max_percentile is not None and min_percentile > max_percentile:
+        return BaseFieldValidation._fail("range_order", "min must not be greater than max")
+    return BaseFieldValidation._ok()
+
+
+def check_classifications(classifications: Any) -> ValidationResult:
+    if not isinstance(classifications, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_concepts(concepts: Any) -> ValidationResult:
+    if not isinstance(concepts, list) or not all(isinstance(item, dict) for item in concepts):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_fields_of_study(fields_of_study: Any) -> ValidationResult:
+    if not isinstance(fields_of_study, list) or not all(isinstance(item, dict) for item in fields_of_study):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_funding_information(funding_information: Any) -> ValidationResult:
+    if not isinstance(funding_information, list) or not all(isinstance(item, str) for item in funding_information):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_fwci(fwci: Any) -> ValidationResult:
+    if fwci is None:
+        return BaseFieldValidation._ok()
+    if not isinstance(fwci, float):
+        return BaseFieldValidation._fail("wrong_type", "value must be a floating-point number")
+    if not isfinite(fwci) or fwci < 0:
+        return BaseFieldValidation._fail("out_of_range", "FWCI must be finite and non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_identifiers(identifiers: Any, indexed_in: Any = None) -> ValidationResult:
+    if not isinstance(identifiers, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if any(isinstance(key, str) and key.strip().casefold() == "doi" and key != "doi" for key in identifiers):
+        return BaseFieldValidation._fail("doi_key_not_normalized", "DOI key must be 'doi'")
+    doi = identifiers.get("doi")
+    if doi is not None and doi != "":
+        invalid, labels, reasons = check_doi(doi, "paper")
+        if invalid:
+            return True, [f"doi.{label}" for label in labels], [f"doi: {reason}" for reason in reasons]
+    if identifiers and isinstance(indexed_in, list):
+        missing_sources = [source for source in indexed_in if isinstance(source, str) and source not in identifiers]
+        if missing_sources:
+            return BaseFieldValidation._fail("missing_source", f"missing identifiers for indexed_in: {missing_sources}")
+    return BaseFieldValidation._ok()
+
+
+def check_indexed_in(indexed_in: Any) -> ValidationResult:
+    if not isinstance(indexed_in, list) or not all(isinstance(item, str) for item in indexed_in):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_influential_citation_count(influential_citation_count: Any) -> ValidationResult:
+    if not isinstance(influential_citation_count, int) or isinstance(influential_citation_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if influential_citation_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "influential citation count must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_keywords(keywords: Any) -> ValidationResult:
+    if not isinstance(keywords, list) or not all(isinstance(item, str) for item in keywords):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_primary_topic(primary_topic: Any) -> ValidationResult:
+    if not isinstance(primary_topic, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    return BaseFieldValidation._ok()
+
+
+def check_publication_publisher(publication_publisher: Any) -> ValidationResult:
+    if (
+        not isinstance(publication_publisher, list)
+        or not all(isinstance(item, str) for item in publication_publisher)
+    ):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    return BaseFieldValidation._ok()
+
+
+def check_publication_venue_type(publication_venue_type: Any) -> ValidationResult:
+    if not isinstance(publication_venue_type, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
+def check_reference_count(reference_count: Any) -> ValidationResult:
+    if not isinstance(reference_count, int) or isinstance(reference_count, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if reference_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "reference count must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_s2fieldsofstudy(s2fieldsofstudy: Any) -> ValidationResult:
+    if not isinstance(s2fieldsofstudy, list) or not all(isinstance(item, dict) for item in s2fieldsofstudy):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_topics(topics: Any) -> ValidationResult:
+    if not isinstance(topics, list) or not all(isinstance(item, dict) for item in topics):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    return BaseFieldValidation._ok()
+
+
+def check_track_id(track_id: Any) -> ValidationResult:
+    if not isinstance(track_id, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    try:
+        version = UUID(track_id).version
+    except ValueError:
+        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
+    if version != 4:
+        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
+    return BaseFieldValidation._ok()
+
+
+def check_type(paper_type: Any) -> ValidationResult:
+    if not isinstance(paper_type, list) or not all(isinstance(item, str) for item in paper_type):
+        return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    if any(item != item.lower() for item in paper_type):
+        return BaseFieldValidation._fail("not_lowercase", "type elements must be lowercase")
+    return BaseFieldValidation._ok()
+
+
+def check_unique_id(unique_id: Any) -> ValidationResult:
+    if not isinstance(unique_id, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return BaseFieldValidation._ok()
+
+
 @Model.rule_register("QUALITY_BAD_EFFECTIVENESS", ["xinghe", "quanliang"])
 class RulePaperFieldValidation(BaseFieldValidation):
     _metric_info = {
@@ -381,13 +755,10 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("author"), record.get("abstract"),
         ),
         "doi": lambda record: check_doi(record.get("doi"), record.get("metadata_type")),
-        "isbns": lambda record: check_isbns(record.get("isbns"), record.get("metadata_type")),
-        "isbn13": lambda record: check_isbn13(record.get("isbn13"), record.get("metadata_type")),
         "title": lambda record: check_title(record.get("title")),
         "abstract": lambda record: check_abstract(record.get("abstract"), record.get("title")),
         "language": lambda record: check_language(record.get("language")),
         "author": lambda record: check_author(record.get("author")),
-        "contributors": lambda record: check_contributors(record.get("contributors")),
         "resources": lambda record: check_resources(record.get("resources")),
         "locations": lambda record: check_locations(record.get("locations")),
         "access_is_oa": lambda record: check_access_is_oa(
@@ -413,19 +784,13 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "publication_venue_biblio_pages": lambda record: check_publication_venue_biblio_pages(
             record.get("publication_venue_biblio_pages")
         ),
-        "publication_pages": lambda record: check_publication_pages(record.get("publication_pages")),
         "publication_venue_name_unified": lambda record: check_publication_venue_name_unified(
             record.get("publication_venue_name_unified"),
             record.get("publication_venue_name"),
         ),
-        "grade_class": lambda record: check_grade_class(record.get("grade_class")),
-        "grade": lambda record: check_grade(record.get("grade"), record.get("grade_class")),
         "references": lambda record: check_references(record.get("references")),
         "related_works": lambda record: check_related_works(record.get("related_works")),
         "citations": lambda record: check_citations(record.get("citations")),
-        "supplementary_material": lambda record: check_supplementary_material(
-            record.get("supplementary_material")
-        ),
         "cited_by_api_url": lambda record: check_cited_by_api_url(record.get("cited_by_api_url")),
         "access_xinghe_repository_sha256": lambda record: check_access_xinghe_repository_sha256(
             record.get("access_xinghe_repository_sha256"),
@@ -446,6 +811,60 @@ class RulePaperFieldValidation(BaseFieldValidation):
         ),
         "primary_location": lambda record: check_primary_location(record.get("primary_location")),
         "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location")),
+        "access_xinghe_repository_content_length": lambda record: check_access_xinghe_repository_content_length(
+            record.get("access_xinghe_repository_content_length"),
+        ),
+        "access_xinghe_repository_content_type": lambda record: check_access_xinghe_repository_content_type(
+            record.get("access_xinghe_repository_content_type"),
+        ),
+        "access_xinghe_repository_file_format": lambda record: check_access_xinghe_repository_file_format(
+            record.get("access_xinghe_repository_file_format"),
+        ),
+        "access_xinghe_repository_file_type": lambda record: check_access_xinghe_repository_file_type(
+            record.get("access_xinghe_repository_file_type"),
+        ),
+        "access_xinghe_repository_is_broken": lambda record: check_access_xinghe_repository_is_broken(
+            record.get("access_xinghe_repository_is_broken"),
+        ),
+        "access_xinghe_repository_obtain_timestamp": lambda record: check_access_xinghe_repository_obtain_timestamp(
+            record.get("access_xinghe_repository_obtain_timestamp"),
+        ),
+        "access_xinghe_repository_origin_url": lambda record: check_access_xinghe_repository_origin_url(
+            record.get("access_xinghe_repository_origin_url"),
+        ),
+        "access_xinghe_repository_page_cnt": lambda record: check_access_xinghe_repository_page_cnt(
+            record.get("access_xinghe_repository_page_cnt"),
+        ),
+        "access_xinghe_repository_processed_path": lambda record: check_access_xinghe_repository_processed_path(
+            record.get("access_xinghe_repository_processed_path"), record.get("access_xinghe_repository_process_status"),
+        ),
+        "citation_count": lambda record: check_citation_count(record.get("citation_count")),
+        "citation_normalized_percentile": lambda record: check_citation_normalized_percentile(
+            record.get("citation_normalized_percentile"),
+        ),
+        "cited_by_percentile_year": lambda record: check_cited_by_percentile_year(
+            record.get("cited_by_percentile_year"),
+        ),
+        "classifications": lambda record: check_classifications(record.get("classifications")),
+        "concepts": lambda record: check_concepts(record.get("concepts")),
+        "fieldsOfStudy": lambda record: check_fields_of_study(record.get("fieldsOfStudy")),
+        "funding_information": lambda record: check_funding_information(record.get("funding_information")),
+        "fwci": lambda record: check_fwci(record.get("fwci")),
+        "identifiers": lambda record: check_identifiers(record.get("identifiers"), record.get("indexed_in")),
+        "indexed_in": lambda record: check_indexed_in(record.get("indexed_in")),
+        "influential_citation_count": lambda record: check_influential_citation_count(
+            record.get("influential_citation_count"),
+        ),
+        "keywords": lambda record: check_keywords(record.get("keywords")),
+        "primary_topic": lambda record: check_primary_topic(record.get("primary_topic")),
+        "publication_publisher": lambda record: check_publication_publisher(record.get("publication_publisher")),
+        "publication_venue_type": lambda record: check_publication_venue_type(record.get("publication_venue_type")),
+        "reference_count": lambda record: check_reference_count(record.get("reference_count")),
+        "s2fieldsofstudy": lambda record: check_s2fieldsofstudy(record.get("s2fieldsofstudy")),
+        "topics": lambda record: check_topics(record.get("topics")),
+        "track_id": lambda record: check_track_id(record.get("track_id")),
+        "type": lambda record: check_type(record.get("type")),
+        "unique_id": lambda record: check_unique_id(record.get("unique_id")),
     }
 
     _required_fields = []

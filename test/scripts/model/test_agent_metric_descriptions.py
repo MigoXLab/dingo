@@ -2,6 +2,7 @@ from dingo.model.llm.agent_eval.llm_agent_argument_correctness import LLMAgentAr
 from dingo.model.llm.agent_eval.llm_agent_error_recovery import LLMAgentErrorRecovery
 from dingo.model.llm.agent_eval.llm_agent_plan_adherence import LLMAgentPlanAdherence
 from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
+from dingo.model.llm.agent_eval.llm_agent_query_difficulty import LLMAgentQueryDifficulty
 from dingo.model.llm.agent_eval.llm_agent_step_efficiency import LLMAgentStepEfficiency
 from dingo.model.llm.agent_eval.llm_agent_task_completion import LLMAgentTaskCompletion
 from dingo.model.llm.agent_eval.llm_agent_tool_correctness import LLMAgentToolCorrectness
@@ -22,14 +23,15 @@ AGENT_METRICS = (
     LLMAgentErrorRecovery,
     LLMAgentPlanAdherence,
     LLMAgentPlanQuality,
+    LLMAgentQueryDifficulty,
     LLMAgentStepEfficiency,
     LLMAgentTaskCompletion,
     LLMAgentToolCorrectness,
 )
 
 
-def test_all_16_agent_metric_descriptions_explain_the_ms_swift_requirement():
-    assert len(AGENT_METRICS) == 16
+def test_all_17_agent_metric_descriptions_explain_the_ms_swift_requirement():
+    assert len(AGENT_METRICS) == 17
 
     for metric in AGENT_METRICS:
         info = getattr(metric, "_metric_info", None)

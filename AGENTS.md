@@ -191,9 +191,11 @@ The `ms_swift` converter lives in `dingo/data/converter/ms_swift.py`. Full
 standardized-delivery validation belongs to `RuleMsSwiftSchema` in
 `dingo/model/rule/agent_trace/rule_ms_swift.py`; converter preparation is independent of schema validation. It prepares
 independent `<EvaluatorName>_<field>` fields for all 9 deterministic Agent rules
-and 7 Agent LLM metrics, only when selected in `evaluator[].evals`.
+and 8 Agent LLM metrics, only when selected in `evaluator[].evals`.
 Each deterministic rule owns its parsing and field assembly in its `prepare_*`
-function; LLM metrics continue sharing `_messages_content()`.
+function; LLM metrics continue sharing `_messages_content()`. `LLMAgentQueryDifficulty`
+is a labeling metric: `hard` / `not_hard` / `undeterminable` never raise an issue,
+and the full labeling output is kept in `reason[1]`.
 Map these fields in a separate evaluator block for each metric. Initial LLM
 inputs contain only message `role`/`content`, with empty prompts; Plan Adherence
 also receives an empty context. Tool results are paired by call ID; execution

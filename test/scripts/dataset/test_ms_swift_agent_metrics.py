@@ -3,6 +3,7 @@
 import copy
 import importlib
 import json
+from test.scripts.agent_eval_test_utils import labeling_output
 from test.scripts.ms_swift_test_utils import refresh_ms_swift_statistics, standard_ms_swift_record
 
 import pytest
@@ -12,6 +13,7 @@ from dingo.data.converter import converters
 from dingo.exec import LocalExecutor
 from dingo.io import Data, ResultInfo
 from dingo.model import Model
+from dingo.model.llm.agent_eval.llm_agent_query_difficulty import QUERY_DIFFICULTY_PROMPT
 from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.model.rule import rule_agent
 from dingo.model.rule.agent_trace.rule_ms_swift import RuleMsSwiftSchema
@@ -29,12 +31,20 @@ LLM_MODULES = {
     "LLMAgentPlanQuality": "llm_agent_plan_quality",
     "LLMAgentStepEfficiency": "llm_agent_step_efficiency",
     "LLMAgentTaskCompletion": "llm_agent_task_completion",
+    "LLMAgentQueryDifficulty": "llm_agent_query_difficulty",
 }
 LLM_MODELS = {
     name: getattr(importlib.import_module(f"dingo.model.llm.agent_eval.{module}"), name)
     for name, module in LLM_MODULES.items()
 }
 ALL_NAMES = RULE_NAMES + tuple(LLM_MODELS)
+
+
+def _mock_llm_response(name):
+    """One canned model answer per metric: the difficulty judge answers in its own schema."""
+    if name == "LLMAgentQueryDifficulty":
+        return json.dumps(labeling_output("not_hard"), ensure_ascii=False)
+    return '{"score": 8, "reason": "mock evaluation"}'
 
 
 def make_args(names=ALL_NAMES, **kwargs):
@@ -100,10 +110,10 @@ def test_each_metric_generates_only_its_actual_fields(record, name):
 
 
 @pytest.mark.parametrize("raw", [False, True])
-def test_all_16_metrics_keep_independent_inputs_and_cleanup(record, raw):
+def test_all_17_metrics_keep_independent_inputs_and_cleanup(record, raw):
     args = make_args(executor={"result_save": {"raw": raw}})
     data = converters["ms_swift"].convertor(args)(record)
-    assert len(data._derived_fields) == 24
+    assert len(data._derived_fields) == 26
     result = ResultInfo(dingo_id="1", raw_data=data.to_dict(), derived_fields=data._derived_fields)
     output = json.loads(LocalExecutor(args)._build_output_json(args, result))
     source = output if raw else output["raw_data"]
@@ -128,13 +138,13 @@ def test_all_llm_inputs_follow_the_selected_simplified_contract(record, monkeypa
 
     def send(cls, messages):
         requests.append(messages)
-        return '{"score": 8, "reason": "mock evaluation"}'
+        return _mock_llm_response(name)
 
     monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
     monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(send))
     result = model.eval(mapped)
     assert result.applicable
-    assert result.score == 0.8
+    assert result.score == {"LLMAgentQueryDifficulty": 0.6047}.get(name, 0.8)  # 13.0 / 21.5
     assert mapped.content in requests[0][0]["content"]
 
 
@@ -368,12 +378,16 @@ def test_token_budget_never_substitutes_reasoning_tokens(record):
 
 
 @pytest.mark.parametrize("raw", [False, True])
-def test_local_executor_runs_all_16_metrics_and_cleans_outputs(tmp_path, monkeypatch, record, raw):
+def test_local_executor_runs_all_17_metrics_and_cleans_outputs(tmp_path, monkeypatch, record, raw):
     monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
     monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
-    monkeypatch.setattr(
-        BaseOpenAI, "send_messages", classmethod(lambda cls, messages: '{"score": 8, "reason": "mock"}'),
-    )
+
+    def send(cls, messages):
+        if QUERY_DIFFICULTY_PROMPT in messages[0]["content"]:
+            return _mock_llm_response("LLMAgentQueryDifficulty")
+        return '{"score": 8, "reason": "mock"}'
+
+    monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(send))
     path = tmp_path / "trace.jsonl"
     path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
     args = make_args(
@@ -389,4 +403,9 @@ def test_local_executor_runs_all_16_metrics_and_cleans_outputs(tmp_path, monkeyp
     assert set(source) == set(record) | ({"dingo_id", "dingo_result"} if raw else set())
     details = output["dingo_result"]["eval_details"] if raw else output["eval_details"]
     assert {detail["metric"] for group in details.values() for detail in group} == set(ALL_NAMES)
+    difficulty = [detail for group in details.values() for detail in group if detail["metric"] == "LLMAgentQueryDifficulty"]
+    assert len(difficulty) == 1
+    assert difficulty[0]["status"] is False
+    assert difficulty[0]["label"] == ["AGENT_QUERY_DIFFICULTY.NOT_HARD"]
+    assert json.loads(difficulty[0]["reason"][1])["annotation"]["label"] == "not_hard"
     assert set(ALL_NAMES) <= set(Model.rule_name_map) | set(Model.llm_name_map)

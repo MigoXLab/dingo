@@ -501,6 +501,14 @@ def prepare_llm_agent_step_efficiency(record: Dict[str, Any]) -> Dict[str, str]:
     }
 
 
+def prepare_llm_agent_query_difficulty(record: Dict[str, Any]) -> Dict[str, str]:
+    """Prepare the conversation-only query difficulty input."""
+    return {
+        "LLMAgentQueryDifficulty_prompt": "",
+        "LLMAgentQueryDifficulty_content": _messages_content(record),
+    }
+
+
 _PREPARERS = {
     "LLMAgentTaskCompletion": prepare_llm_agent_task_completion,
     "RuleAgentTraceLoopDetection": prepare_rule_agent_trace_loop_detection,
@@ -520,6 +528,7 @@ _PREPARERS = {
     "LLMAgentPlanAdherence": prepare_llm_agent_plan_adherence,
     "LLMAgentPlanQuality": prepare_llm_agent_plan_quality,
     "LLMAgentStepEfficiency": prepare_llm_agent_step_efficiency,
+    "LLMAgentQueryDifficulty": prepare_llm_agent_query_difficulty,
 }
 
 # Empty values follow each preparer's public output contract. All current
@@ -569,6 +578,10 @@ _PREPARER_EMPTY_OUTPUTS = {
     "LLMAgentStepEfficiency": {
         "LLMAgentStepEfficiency_prompt": "",
         "LLMAgentStepEfficiency_content": "",
+    },
+    "LLMAgentQueryDifficulty": {
+        "LLMAgentQueryDifficulty_prompt": "",
+        "LLMAgentQueryDifficulty_content": "",
     },
 }
 

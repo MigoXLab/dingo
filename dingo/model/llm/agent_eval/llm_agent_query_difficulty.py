@@ -44,17 +44,24 @@ _AXES = (
 
 
 def _as_number(value) -> Optional[float]:
-    """数字和数字字符串都收；``None``、布尔值和别的写法都算拿不到。"""
+    """数字和数字字符串都收；``None``、布尔值、非有限数和别的写法都算拿不到。"""
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, str):
+        number = float(value)
+    elif isinstance(value, str):
         try:
-            return float(value.strip())
+            number = float(value.strip())
         except ValueError:
             return None
-    return None
+    else:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _normalize_token(value: str) -> str:
+    """统一大小写与空白/连字符，容忍枚举写法里的常见格式漂移。"""
+    return re.sub(r"[\s\-]+", "_", value.strip().lower())
 
 
 QUERY_DIFFICULTY_PROMPT = """# 角色与核心目标
@@ -215,7 +222,7 @@ class LLMAgentQueryDifficulty(BaseLLMAgentEval):
         """
         lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}"""
-        task = str(input_data.prompt or "").strip()
+        task = str(getattr(input_data, "prompt", None) or "").strip()
         if task:
             user_content += f"""
 
@@ -241,7 +248,7 @@ class LLMAgentQueryDifficulty(BaseLLMAgentEval):
             raise ConvertJsonError(
                 f"{cls.__name__} annotation.label must be a string, got {value!r}"
             )
-        canonical = re.sub(r"[\s\-]+", "_", value.strip().lower())
+        canonical = _normalize_token(value)
         if canonical not in _LABELS:
             raise ConvertJsonError(
                 f"{cls.__name__} got an unknown annotation.label {value!r}"
@@ -290,7 +297,7 @@ class LLMAgentQueryDifficulty(BaseLLMAgentEval):
         ``structural``；其余原因是判官读过记录仍判不了，属 ``declined``。
         """
         no_request = (
-            str(annotation.get("undeterminable_reason") or "").strip().lower()
+            _normalize_token(str(annotation.get("undeterminable_reason") or ""))
             == "no_request"
         )
         result.verdict = "n/a"

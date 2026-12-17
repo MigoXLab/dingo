@@ -139,7 +139,7 @@ class BaseLLMAgentEval(BaseOpenAI):
         sample = getattr(input_data, "language_sample", None)
         if isinstance(sample, str) and sample:
             return cls._detect_language_hint(sample)
-        return cls._detect_language_hint(str(input_data.prompt or ""))
+        return cls._detect_language_hint(str(getattr(input_data, "prompt", None) or ""))
 
     @classmethod
     def _get_threshold(cls) -> float:

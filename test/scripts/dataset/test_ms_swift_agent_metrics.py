@@ -409,3 +409,32 @@ def test_local_executor_runs_all_17_metrics_and_cleans_outputs(tmp_path, monkeyp
     assert difficulty[0]["label"] == ["AGENT_QUERY_DIFFICULTY.NOT_HARD"]
     assert json.loads(difficulty[0]["reason"][1])["annotation"]["label"] == "not_hard"
     assert set(ALL_NAMES) <= set(Model.rule_name_map) | set(Model.llm_name_map)
+
+
+def test_query_difficulty_good_save_writes_per_label_directories(tmp_path, monkeypatch, record):
+    monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
+    monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
+    labels = iter(["hard", "not_hard", "undeterminable"])
+    monkeypatch.setattr(
+        BaseOpenAI,
+        "send_messages",
+        classmethod(lambda cls, messages: json.dumps(labeling_output(next(labels)), ensure_ascii=False)),
+    )
+
+    traces = [dict(record, data_id=f"trace-{i}") for i in range(3)]
+    path = tmp_path / "traces.jsonl"
+    path.write_text("\n".join(json.dumps(item, ensure_ascii=False) for item in traces), encoding="utf-8")
+    out_dir = tmp_path / "outputs"
+    args = make_args(
+        ("LLMAgentQueryDifficulty",),
+        input_path=str(path),
+        output_path=str(out_dir),
+        executor={"max_workers": 1, "result_save": {"good": True, "raw": True}},
+    )
+    summary = LocalExecutor(args).execute()
+    assert summary.total == 3
+    assert summary.num_good == 3
+    field_dir = out_dir / ",".join(args.evaluator[0].fields.values()) / "AGENT_QUERY_DIFFICULTY"
+    for filename in ("HARD.jsonl", "NOT_HARD.jsonl", "UNDETERMINABLE.jsonl"):
+        lines = (field_dir / filename).read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1

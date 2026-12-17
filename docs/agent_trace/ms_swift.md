@@ -1648,19 +1648,19 @@ assistant 的 `reasoning_content` 和 `tool_calls` 不进入辅助 `content`。�
 
 **保存配置**
 
-本指标的三种标签都不是 issue。`result_save` 取默认值（`good=false`、`all_labels=false`、`merge=false`）时，非 issue 的 `EvalDetail` 既不写入结果文件，也不进入 summary 的 `type_count` 和 `label_stats`；默认只有返回 `ContentNull` 的记录会落盘，执行失败的记录同样不落盘。要让打标结果落盘，`result_save` 需二选一：
+本指标的三种标签都不是 issue。`result_save` 取默认值（`good=false`、`all_labels=false`、`merge=false`）时，非 issue 的 `EvalDetail` 既不写入结果文件，也不进入 summary 的 `type_count` 和 `label_stats`；默认只有返回 `ContentNull` 的记录会落盘，执行失败的记录同样不落盘。要让打标结果落盘，`result_save` 需二选一（如和其他指标共用同一个 `evaluator` 块而非按推荐拆块，还需额外开启 `"all_labels": true` 或 `"merge": true`，否则同块有其他指标报 issue 时会过滤掉本指标的非 issue 明细）：
 
 | 配置 | 落盘位置 |
 |---|---|
 | `"good": true` | 按标签分目录：`<输出目录>/<字段名>/AGENT_QUERY_DIFFICULTY/HARD.jsonl`、`NOT_HARD.jsonl`、`UNDETERMINABLE.jsonl`。`<字段名>` 是 `fields` 的值用逗号拼接，即 `LLMAgentQueryDifficulty_prompt,LLMAgentQueryDifficulty_content` |
-| `"merge": true` | 全部写入 `<输出目录>/all_results.jsonl` |
+| `"merge": true` | 全部写入 `<输出目录>/all_results.jsonl`（依赖默认的 `"bad": true`；若显式设 `"bad": false` 则不写文件） |
 
 **缺失情况与使用边界**
 
 `messages` 为空数组时 `content` 是字符串 `"[]"`，不算为空，仍会调用模型。另外四点会影响判定：
 
 - 辅助 `content` 只有 role 和 content，不含 `tool_calls` 和工具定义。prompt Step 0 里 `tools=0` 这一条件没有直接证据，只能靠会话内容间接判断；工具调用的参数也看不到。
-- 语言：ms_swift 下辅助 `prompt` 为空，`language_hint_for()` 默认不产生任何语言指令；`reason` 和其他自由文本字段（`time_audit`、`demands[].summary` 等）都跟随 prompt 示例，通常是中文，英文会话也是如此。需要英文 `reason` 时，在 `fields` 里把 `language_sample` 映射到一段能代表会话语言的源字段；它只约束 `reason` 字段。
+- 语言：ms_swift 下辅助 `prompt` 为空，`language_hint_for()` 默认不产生任何语言指令；`reason` 和其他自由文本字段（`time_audit`、`demands[].summary` 等）都跟随 prompt 示例，通常是中文，英文会话也是如此。需要英文 `reason` 时，可在 `fields` 里把 `language_sample` 映射到一段能代表会话语言的**字符串**源字段（不能映射数组型的 `messages`；`language_hint_for()` 只取其前 500 个字符，因此若映射 `LLMAgentQueryDifficulty_content` 而轨迹以较长英文 `system` 消息开头，也可能影响判断，且会改变输出中的字段组合键名）；它只约束 `reason` 字段。
 - 多需求会话的标注结果较长，输出可能被 `max_tokens` 截断，截断按执行失败处理。建议为该指标调大 `max_tokens` 和 `request_timeout`。
 - 可运行示例见 [query_difficulty.py](../../examples/agent/query_difficulty.py)。
 

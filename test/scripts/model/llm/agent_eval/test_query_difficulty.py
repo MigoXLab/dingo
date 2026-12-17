@@ -8,6 +8,7 @@ import pytest
 from dingo.io import Data
 from dingo.model import Model
 from dingo.model.llm.agent_eval.llm_agent_query_difficulty import QUERY_DIFFICULTY_PROMPT, LLMAgentQueryDifficulty
+from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.utils.exception import ConvertJsonError
 
 
@@ -75,9 +76,10 @@ def test_reason_slots_keep_their_positions_when_the_reason_text_is_missing():
     assert json.loads(res.reason[1])["annotation"]["label"] == "hard"
 
 
-def test_pure_callback_is_a_structural_na():
+@pytest.mark.parametrize("reason_text", ["no_request", " no request ", "NO-REQUEST"])
+def test_pure_callback_is_a_structural_na(reason_text):
     output = labeling_output(
-        "undeterminable", undeterminable_reason="no_request", difficulty_sources=[])
+        "undeterminable", undeterminable_reason=reason_text, difficulty_sources=[])
     output["scoring_matrix"] = {
         "E": None, "T_num": None, "R": None, "weighted_score": None, "anti_fp_check": "",
     }
@@ -127,6 +129,8 @@ def test_score_clamps_and_gives_up_when_the_weighted_score_is_unusable(weighted_
 @pytest.mark.parametrize("matrix, expected", [
     ({"E": 3, "T_num": 3, "R": 2}, 0.8372),    # 3*3 + 2*3 + 1.5*2 = 18.0
     ({"E": 3, "T_num": 4, "R": 3}, 1.0),       # 21.5 / 21.5，上限
+    ({"weighted_score": "NaN", "E": 3, "T_num": 3, "R": 2}, 0.8372),
+    ({"weighted_score": float("inf"), "E": 3, "T_num": 3, "R": 2}, 0.8372),
     ({"E": 3, "T_num": 3, "R": 9}, None),     # R 越界，不重算
     ({"E": None, "T_num": None, "R": None}, None),
 ])
@@ -141,10 +145,31 @@ def test_score_is_none_without_a_scoring_matrix():
 
 def test_messages_carry_the_prompt_and_the_session_but_no_empty_task():
     session = json.dumps([{"role": "user", "content": "复现 ResNet 并报告指标"}], ensure_ascii=False)
-    message = LLMAgentQueryDifficulty.build_messages(Data(prompt="", content=session))[0]["content"]
-    assert message.startswith(QUERY_DIFFICULTY_PROMPT)
-    assert session in message
-    assert "## 任务目标" not in message
+    for data in (Data(prompt="", content=session), Data(content=session)):
+        message = LLMAgentQueryDifficulty.build_messages(data)[0]["content"]
+        assert message.startswith(QUERY_DIFFICULTY_PROMPT)
+        assert session in message
+        assert "## 任务目标" not in message
+
+
+def test_eval_turns_invalid_judge_json_into_execution_error_without_retrying(monkeypatch):
+    calls = 0
+
+    def send(cls, messages):
+        nonlocal calls
+        calls += 1
+        return '{"annotation": {"label": "medium"}}'
+
+    monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
+    monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(send))
+
+    res = LLMAgentQueryDifficulty.eval(Data(content="用户：帮我写一个排序脚本"))
+    assert calls == 1
+    assert res.status is False
+    assert res.applicable is False
+    assert res.effective_verdict == "n/a"
+    assert res.not_applicable_kind == "execution_error"
+    assert res.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
 
 
 def test_messages_name_the_task_when_one_is_given():

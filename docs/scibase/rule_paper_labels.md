@@ -22,9 +22,9 @@
 | `title` | 36 |
 | `abstract` | 45 |
 | `language` | 4 |
-| `author` | 10 |
-| `resources` | 23 |
-| `locations` | 22 |
+| `author` | 9 |
+| `resources` | 24 |
+| `locations` | 46 |
 | `access_is_oa` | 5 |
 | `access_oa_status` | 5 |
 | `access_oa_url` | 4 |
@@ -46,7 +46,7 @@
 | `primary_location` | 4 |
 | `best_oa_location` | 4 |
 | 下表中的 30 个类型校验字段 | 60（每个字段 2 个） |
-| **合计** | **359** |
+| **合计** | **383** |
 
 ## 仅校验类型的字段
 
@@ -205,12 +205,13 @@
 
 ## author
 
+无作者时使用 `[]`。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `author` 字段。 |
 | `wrong_type` | 字段类型错误 | 检查值是否为作者对象列表，并逐项检查对象属性类型。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `empty` | 值为空 | 若作者列表为空，则标记。 |
 | `invalid_keys` | key 不符合要求 | 若作者对象字段不符合要求，则标记。 |
 | `empty_name` | 名称为空 | 若至少一个作者姓名去除首尾空格后为空，则标记。 |
 | `duplicated_name` | 名称重复 | 非空作者名经去除首尾空白、连续空白折叠为一个空格并执行 Unicode 不区分大小写归一化后出现重复。 |
@@ -225,10 +226,12 @@
 | `missing_field` | 字段缺失 | 输入对象中没有 `resources` 字段。 |
 | `null` | 值为 null | `resources` 为 `null`。 |
 | `wrong_type` | 结构类型错误 | `resources` 不是列表，或列表元素不是对象。 |
-| `missing_key` | 对象键缺失 | 元素中缺少五个必需 key 之一。 |
-| `resource_url.wrong_type` | URL 类型错误 | 值不是字符串。 |
-| `resource_url.empty` | URL 为空 | 值为空字符串或仅含空白字符。 |
-| `resource_url.invalid_url` | URL 格式错误 | 值不是匹配 HTTP(S) URL 正则的字符串。 |
+| `missing_key` | 对象键缺失 | 缺少 `resource_original_url`、`resource_download_url`、`resource_name`、`resource_path`、`resource_type` 或 `resource_download_status`。 |
+| `resource_original_url.wrong_type` | 原始 URL 类型错误 | 值不是字符串。 |
+| `resource_original_url.empty` | 原始 URL 为空 | 值为空字符串或仅含空白字符。 |
+| `resource_original_url.invalid_url` | 原始 URL 格式错误 | 值不是带主机的 HTTP(S) 绝对 URL。 |
+| `resource_download_url.wrong_type` | 下载 URL 类型错误 | 值不是字符串。 |
+| `resource_download_url.invalid_url` | 下载 URL 格式错误 | 非空值必须是带主机的 HTTP(S) 绝对 URL。无下载 URL 时填写 `""`。 |
 | `resource_name.wrong_type` | 名称类型错误 | 值不是字符串。 |
 | `resource_name.empty` | 名称为空 | 值为空字符串或仅含空白字符。 |
 | `resource_path.wrong_type` | 路径类型错误 | 值不是字符串。 |
@@ -237,7 +240,7 @@
 | `resource_type.wrong_type` | 资源类型字段类型错误 | 值不是字符串列表，或含有非字符串元素。 |
 | `resource_type.empty` | 资源类型为空 | 列表为空。 |
 | `resource_type.not_lowercase` | 资源类型非小写 | 至少一个字符串包含大写字母。 |
-| `resource_type.unsupported_value` | 资源类型不在限定范围内 | 至少一个元素不是 `code`、`dataset`、`supplementary_material`、`other` 之一，包括空字符串。 |
+| `resource_type.unsupported_value` | 资源类型不在限定范围内 | 每个值须为 `code`、`dataset`、`model`、`notebook`、`runtime_environment`、`experimental_workflow`、`documentation`、`supplementary_material`、`source_data` 或 `other`。 |
 | `resource_type.duplicate` | 资源类型重复 | 列表中存在重复字符串。 |
 | `resource_type.other_conflict` | 资源类型互斥冲突 | `other` 与任一明确类型同时出现。 |
 | `resource_download_status.wrong_type` | 下载状态类型错误 | 值不是字符串。 |
@@ -253,7 +256,12 @@
 | `wrong_type` | 字段类型错误 | 值不是对象列表时标记；空列表 `[]` 允许通过，空字符串、空对象或非对象列表项均不符合要求。 |
 | `null` | 值为 null | 字段值为 `null` 时标记。 |
 | `empty` | 列表项为空 | 列表中存在空对象 `{}` 时标记，并继续检查下一个对象。 |
-| `missing_key` | key 缺失 | 列表对象缺少以下任一 key 时标记：`license`、`is_oa`、`pdf_url`、`landing_page_url`、`source_url`、`origin_url`、`source`、`version`、`is_published`、`is_accepted`、`meta_db_name`。key 不带 `locations.` 前缀；允许额外 key，仅检查必需 key 是否存在。 |
+| `missing_key` | key 缺失 | 缺少 `license`、`is_oa`、`pdf_url`、`landing_page_url`、`source_url`、`origin_url`、`source`、`version`、`is_published`、`is_accepted` 或 `meta_db_name`。允许额外 key。 |
+| `<URL 字段>.wrong_type` | URL 类型错误 | `pdf_url`、`landing_page_url`、`source_url` 或 `origin_url` 的值不是字符串。 |
+| `<URL 字段>.invalid_url` | URL 格式错误 | 以上任一 URL 字段的非空值不是带主机的 HTTP(S) 绝对 URL。 |
+| `urls.empty` | URL 全为空 | 四个 URL 字段均为 `""`。 |
+| `meta_db_name.wrong_type` | 元数据源类型错误 | `meta_db_name` 不是字符串。 |
+| `meta_db_name.empty` | 元数据源为空 | `meta_db_name` 为空字符串或仅含空白字符。 |
 | `is_oa.null` | OA 标记为 null | `is_oa` 为 `null` 时标记，先于类型检查。 |
 | `is_oa.wrong_type` | OA 标记类型错误 | `is_oa` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `is_oa.null`。 |
 | `is_oa.empty` | OA 标记为空 | `is_oa` 为空字符串 `""` 时标记，先于取值检查。 |
@@ -264,6 +272,7 @@
 | `source.wrong_type` | 来源类型错误 | `source` 不是对象时标记，包括字符串和列表。`null` 允许通过。 |
 | `source.empty` | 来源为空 | `source` 是空对象 `{}` 时标记，跳过其内部检查，继续检查后续对象。 |
 | `source.missing_key` | 来源 key 缺失 | 非空 `source` 缺少以下任一 key 时逐项标记：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`listed_in`、`type`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`。允许额外 key。 |
+| `source.<字段>.wrong_type` | 来源字段类型错误 | `id`、`display_name`、`issn_l`、`type`、`host_organization` 和 `host_organization_name` 为字符串。`is_oa`、`is_in_doaj` 和 `is_core` 为布尔值，也兼容整数 `0` 和 `1`。`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 为字符串列表。`issn_l`、`issn`、`host_organization` 和 `host_organization_name` 可为 `null`。 |
 | `version.null` | 版本为 null | `version` 为 `null` 时标记，先于类型检查。 |
 | `version.wrong_type` | 版本类型错误 | `version` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `version.null`。 |
 | `version.unsupported_value` | 版本不合法 | 字符串 `version` 仅允许 `publishedVersion`、`acceptedVersion`、`submittedVersion`；空字符串 `""` 允许通过，不再检查取值。区分大小写，其他字符串不合法。 |
@@ -299,9 +308,9 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `access_oa_url` 字段。 |
-| `wrong_type` | 字段类型错误 | 值不是字符串列表时标记。 |
+| `wrong_type` | 字段类型错误 | 值不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_url` | URL 不合法 | 若列表中存在无效 URL，则标记。 |
+| `invalid_url` | URL 不合法 | 非空值必须是带主机的 HTTP(S) 绝对 URL。空字符串 `""` 允许。 |
 
 ## publication_published_date
 

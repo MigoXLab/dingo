@@ -1,16 +1,29 @@
 """Paper metadata validation with independently configurable field checks."""
 
 from typing import Any
+from urllib.parse import urlsplit
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
-from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_oa_url, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
-                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256, check_author, check_best_oa_location, check_citations,
+from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
+from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
+                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256, check_best_oa_location, check_citations,
                                                        check_cited_by_api_url, check_doi, check_language, check_metadata_type, check_primary_location,
                                                        check_publication_published_date, check_publication_published_year,
                                                        check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
                                                        check_publication_venue_name_unified, check_references, check_related_works, check_title)
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
+
+
+def _check_url(value: str) -> bool:
+    """Return whether a string is an absolute HTTP(S) URL with a host."""
+    if not URL_RE.fullmatch(value) or any(char in value for char in "\r\n\t"):
+        return False
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return False
+    return bool(parsed.hostname) and not any(char.isspace() for char in parsed.netloc)
 
 
 def check_metadata_quality_tag(
@@ -46,17 +59,15 @@ def check_metadata_quality_tag(
     return BaseFieldValidation._ok()
 
 
+def check_author(author: Any) -> ValidationResult:
+    """Allow a paper with no authors and reuse the checks for author entries."""
+    if isinstance(author, list) and not author:
+        return BaseFieldValidation._ok()
+    return _check_shared_author(author)
+
+
 def check_resources(resources: Any) -> ValidationResult:
     """Validate resource objects and their required fields and relationships."""
-    def _check_resource_url(resource_url: Any) -> ValidationResult:
-        if not isinstance(resource_url, str):
-            return BaseFieldValidation._fail("resource_url.wrong_type", "resource_url must be a string")
-        if not resource_url.strip():
-            return BaseFieldValidation._fail("resource_url.empty", "resource_url must not be empty or whitespace-only")
-        if not URL_RE.fullmatch(resource_url):
-            return BaseFieldValidation._fail("resource_url.invalid_url", "resource_url must be an http(s) URL")
-        return BaseFieldValidation._ok()
-
     def _check_resource_name(resource_name: Any) -> ValidationResult:
         if not isinstance(resource_name, str):
             return BaseFieldValidation._fail("resource_name.wrong_type", "resource_name must be a string")
@@ -102,7 +113,10 @@ def check_resources(resources: Any) -> ValidationResult:
                 "resource_type.empty", "resource_type must not be empty",
             )
 
-        allowed = {"code", "dataset", "supplementary_material", "other"}
+        allowed = {
+            "code", "dataset", "model", "notebook", "runtime_environment", "experimental_workflow",
+            "documentation", "supplementary_material", "source_data", "other",
+        }
         labels: list[str] = []
         detail_reasons: list[str] = []
         if any(entry != entry.lower() for entry in resource_type):
@@ -110,9 +124,7 @@ def check_resources(resources: Any) -> ValidationResult:
             detail_reasons.append("resource_type elements must be lowercase")
         if any(entry not in allowed for entry in resource_type):
             labels.append("resource_type.unsupported_value")
-            detail_reasons.append(
-                "resource_type elements must be one of 'code', 'dataset', 'supplementary_material' or 'other'",
-            )
+            detail_reasons.append(f"resource_type elements must be one of {', '.join(sorted(allowed))}")
         values = set(resource_type)
         if len(values) != len(resource_type):
             labels.append("resource_type.duplicate")
@@ -128,7 +140,8 @@ def check_resources(resources: Any) -> ValidationResult:
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
 
     required_keys = (
-        "resource_url", "resource_name", "resource_path", "resource_type", "resource_download_status",
+        "resource_original_url", "resource_download_url", "resource_name", "resource_path",
+        "resource_type", "resource_download_status",
     )
     error_labels: list[str] = []
     reasons: list[str] = []
@@ -143,8 +156,21 @@ def check_resources(resources: Any) -> ValidationResult:
                 reasons.append(f"item[{idx}] missing key '{key}'")
                 continue
             value = item[key]
-            if key == "resource_url":
-                invalid, labels, detail_reasons = _check_resource_url(value)
+            if key in ("resource_original_url", "resource_download_url"):
+                if not isinstance(value, str):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.wrong_type", f"{key} must be a string",
+                    )
+                elif key == "resource_original_url" and not value.strip():
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.empty", f"{key} must not be empty or whitespace-only",
+                    )
+                elif value != "" and not _check_url(value):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.invalid_url", f"{key} must be an http(s) URL",
+                    )
+                else:
+                    continue
             elif key == "resource_name":
                 invalid, labels, detail_reasons = _check_resource_name(value)
             elif key == "resource_path":
@@ -162,6 +188,7 @@ def check_resources(resources: Any) -> ValidationResult:
 
 
 def check_locations(locations: Any) -> ValidationResult:
+    """Validate paper location objects; missing fields are handled by eval()."""
     def _check_is_oa(is_oa: Any) -> ValidationResult:
         """Validate the string enum used by locations[].is_oa."""
         if is_oa is None:
@@ -176,7 +203,6 @@ def check_locations(locations: Any) -> ValidationResult:
             )
         return BaseFieldValidation._ok()
 
-    """Validate paper location objects; missing fields are handled by eval()."""
     def _check_license(license_value: Any) -> ValidationResult:
         if license_value is None:
             return BaseFieldValidation._fail("license.null", "license is null")
@@ -203,16 +229,48 @@ def check_locations(locations: Any) -> ValidationResult:
             return BaseFieldValidation._fail("source.wrong_type", "source must be an object")
         if not source:
             return BaseFieldValidation._fail("source.empty", "source cannot be an empty object")
-        required_keys = (
-            "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
-            "listed_in", "type", "host_organization", "host_organization_name",
-            "host_organization_lineage", "host_organization_lineage_names",
-        )
-        missing = [key for key in required_keys if key not in source]
-        return (
-            bool(missing), ["source.missing_key"] * len(missing),
-            [f"source missing key '{key}'" for key in missing],
-        )
+        field_types = {
+            "id": str,
+            "display_name": str,
+            "issn_l": str,
+            "issn": list,
+            "is_oa": bool,
+            "is_in_doaj": bool,
+            "is_core": bool,
+            "listed_in": list,
+            "type": str,
+            "host_organization": str,
+            "host_organization_name": str,
+            "host_organization_lineage": list,
+            "host_organization_lineage_names": list,
+        }
+        nullable_keys = {"issn_l", "issn", "host_organization", "host_organization_name"}
+        type_names = {str: "a string", bool: "a boolean", list: "a list of strings"}
+        labels: list[str] = []
+        reasons: list[str] = []
+        for key, expected_type in field_types.items():
+            if key not in source:
+                labels.append("source.missing_key")
+                reasons.append(f"source missing key '{key}'")
+                continue
+            value = source[key]
+            if value is None and key in nullable_keys:
+                continue
+            if expected_type is bool and isinstance(value, int) and value in (0, 1):
+                continue
+            if not isinstance(value, expected_type) or (
+                expected_type is list and not all(isinstance(entry, str) for entry in value)
+            ):
+                labels.append(f"source.{key}.wrong_type")
+                reasons.append(f"source.{key} must be {type_names[expected_type]}")
+        return bool(labels), labels, reasons
+
+    def _check_meta_db_name(meta_db_name: Any) -> ValidationResult:
+        if not isinstance(meta_db_name, str):
+            return BaseFieldValidation._fail("meta_db_name.wrong_type", "meta_db_name must be a string")
+        if not meta_db_name.strip():
+            return BaseFieldValidation._fail("meta_db_name.empty", "meta_db_name must not be empty or whitespace-only")
+        return BaseFieldValidation._ok()
 
     def _check_version(version: Any) -> ValidationResult:
         if version is None:
@@ -280,10 +338,8 @@ def check_locations(locations: Any) -> ValidationResult:
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(locations, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
-    required_keys = (
-        "license", "is_oa", "pdf_url", "landing_page_url", "source_url",
-        "origin_url", "source", "version", "is_published", "is_accepted", "meta_db_name",
-    )
+    url_keys = ("pdf_url", "landing_page_url", "source_url", "origin_url")
+    required_keys = ("license", "is_oa", *url_keys, "source", "version", "is_published", "is_accepted", "meta_db_name")
     error_labels: list[str] = []
     reasons: list[str] = []
     for idx, item in enumerate(locations):
@@ -304,6 +360,18 @@ def check_locations(locations: Any) -> ValidationResult:
                 invalid, labels, detail_reasons = _check_license(item[key])
             elif key == "is_oa":
                 invalid, labels, detail_reasons = _check_is_oa(item[key])
+            elif key in url_keys:
+                value = item[key]
+                if not isinstance(value, str):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.wrong_type", f"{key} must be a string",
+                    )
+                elif value != "" and not _check_url(value):
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(
+                        f"{key}.invalid_url", f"{key} must be an http(s) URL",
+                    )
+                else:
+                    continue
             elif key == "source":
                 invalid, labels, detail_reasons = _check_source(item[key])
             elif key == "version":
@@ -313,10 +381,13 @@ def check_locations(locations: Any) -> ValidationResult:
             elif key == "is_accepted":
                 invalid, labels, detail_reasons = _check_is_accepted(item[key], item.get("version"))
             else:
-                continue
+                invalid, labels, detail_reasons = _check_meta_db_name(item[key])
             if invalid:
                 error_labels.extend(labels)
                 reasons.extend(f"item[{idx}].{reason}" for reason in detail_reasons)
+        if all(item.get(key) == "" for key in url_keys):
+            error_labels.append("urls.empty")
+            reasons.append(f"item[{idx}] must have at least one non-empty URL among {', '.join(url_keys)}")
     return bool(error_labels), error_labels, reasons
 
 
@@ -358,6 +429,17 @@ def check_access_oa_status(
             "oa_status_mismatch",
             "value must not be 'closed' when access_is_oa='true'",
         )
+    return BaseFieldValidation._ok()
+
+
+def check_access_oa_url(access_oa_url: Any) -> ValidationResult:
+    """Validate the single OA URL used by paper records."""
+    if access_oa_url is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(access_oa_url, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_oa_url != "" and not _check_url(access_oa_url):
+        return BaseFieldValidation._fail("invalid_url", "value must be an http(s) URL")
     return BaseFieldValidation._ok()
 
 

@@ -30,7 +30,7 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert quanliang_only_fields <= quanliang.field_validators.keys()
     assert quanliang_only_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
-        "check_access_is_oa", "check_access_oa_status", "check_locations",
+        "check_access_is_oa", "check_access_oa_status", "check_access_oa_url", "check_author", "check_locations",
     }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
@@ -248,15 +248,44 @@ def test_paper_access_oa_status_consistency(status, oa_flag):
     ) == (False, [], [])
 
 
+@pytest.mark.parametrize("author", [[], "[]"])
+def test_paper_author_allows_empty_list(author):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["author"]})
+
+    assert model.eval(Data(author=author)).label == ["QUALITY_GOOD"]
+    assert model.eval(Data(author=[{"name": "", "orcid": ""}])).label == ["author.empty_name"]
+    assert rule_quanliang.check_author([])[1] == ["empty"]
+
+
+@pytest.mark.parametrize("record, label", [
+    ({}, "access_oa_url.missing_field"),
+    ({"access_oa_url": None}, "access_oa_url.null"),
+    ({"access_oa_url": []}, "access_oa_url.wrong_type"),
+    ({"access_oa_url": ["https://example.com/paper"]}, "access_oa_url.wrong_type"),
+    ({"access_oa_url": "//example.com/paper"}, "access_oa_url.invalid_url"),
+    ({"access_oa_url": " "}, "access_oa_url.invalid_url"),
+    ({"access_oa_url": ""}, "QUALITY_GOOD"),
+    ({"access_oa_url": "https://example.com/paper"}, "QUALITY_GOOD"),
+])
+def test_paper_access_oa_url_accepts_single_url_or_empty_string(record, label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["access_oa_url"]})
+
+    assert model.eval(Data(**record)).label == [label]
+    assert rule_quanliang.check_access_oa_url(["https://example.com/paper"]) == (False, [], [])
+
+
 PAPER_RESOURCE_KEYS = (
-    "resource_url", "resource_name", "resource_path", "resource_type",
-    "resource_download_status",
+    "resource_original_url", "resource_download_url", "resource_name", "resource_path",
+    "resource_type", "resource_download_status",
 )
 
 
 def _paper_resource():
     return {
-        "resource_url": "https://example.com/resource",
+        "resource_original_url": "https://example.com/resource",
+        "resource_download_url": "",
         "resource_name": "Resource",
         "resource_path": "",
         "resource_type": ["other"],
@@ -327,6 +356,7 @@ def test_paper_resources_resource_type_requires_list_of_strings(value):
     (["other", "code"], ["other_conflict"]),
     (["dataset", "other"], ["other_conflict"]),
     (["supplementary_material", "other"], ["other_conflict"]),
+    (["model", "other"], ["other_conflict"]),
     (["code", "dataset", "other"], ["other_conflict"]),
     (["CODE", "other", "code", "code"], ["not_lowercase", "unsupported_value", "duplicate", "other_conflict"]),
 ])
@@ -343,6 +373,8 @@ def test_paper_resources_resource_type_rejects_invalid_values(value, expected_la
 
 @pytest.mark.parametrize("value", [
     ["code"], ["dataset"], ["supplementary_material"], ["other"],
+    ["model"], ["notebook"], ["runtime_environment"], ["experimental_workflow"],
+    ["documentation"], ["source_data"],
     ["code", "dataset"], ["code", "supplementary_material"], ["dataset", "supplementary_material"],
     ["code", "dataset", "supplementary_material"], ["supplementary_material", "dataset", "code"],
 ])
@@ -368,7 +400,7 @@ def test_paper_resources_valid_values(resources):
     assert result.label == ["QUALITY_GOOD"]
 
 
-@pytest.mark.parametrize("key", ["resource_url", "resource_name", "resource_download_status"])
+@pytest.mark.parametrize("key", ["resource_original_url", "resource_name", "resource_download_status"])
 @pytest.mark.parametrize("value", ["", " ", "\t\n", "\u00a0"])
 def test_paper_resources_required_strings_reject_empty_and_whitespace(key, value):
     result = rule_paper.check_resources([{**_paper_resource(), key: value}])
@@ -376,23 +408,33 @@ def test_paper_resources_required_strings_reject_empty_and_whitespace(key, value
     assert result[1] == [f"{key}.empty"]
 
 
+@pytest.mark.parametrize("field", ["resource_original_url", "resource_download_url"])
 @pytest.mark.parametrize("value", [
     "https://example.com/resource?x=1&y=2#part", "http://localhost:8080/resource", "HTTPS://example.com",
     "https://[::1]:8080/resource", "https://example.com/a%20b", "https://example.com/a b",
     "https://example.com/a%zz",
 ])
-def test_paper_resources_resource_url_accepts_absolute_urls(value):
-    assert rule_paper.check_resources([{**_paper_resource(), "resource_url": value}]) == (False, [], [])
+def test_paper_resources_url_fields_accept_absolute_urls(field, value):
+    assert rule_paper.check_resources([{**_paper_resource(), field: value}]) == (False, [], [])
 
 
+@pytest.mark.parametrize("field", ["resource_original_url", "resource_download_url"])
 @pytest.mark.parametrize("value", [
     "resource/file", "/resource/file", "//example.com/resource", "example.com", "https:/example.com",
     "https://", "ftp://example.com/file", "file:///data/resource", "file:relative/file",
-    "mailto:alice@example.com", " https://example.com",
+    "mailto:alice@example.com", " https://example.com", "https://exa mple.com", "https://exa\nmple.com", "https://[::1",
 ])
-def test_paper_resources_resource_url_rejects_invalid_urls(value):
-    assert rule_paper.check_resources([{**_paper_resource(), "resource_url": value}]) == (
-        True, ["resource_url.invalid_url"], ["item[0].resource_url must be an http(s) URL"],
+def test_paper_resources_url_fields_reject_invalid_urls(field, value):
+    assert rule_paper.check_resources([{**_paper_resource(), field: value}]) == (
+        True, [f"{field}.invalid_url"], [f"item[0].{field} must be an http(s) URL"],
+    )
+
+
+def test_paper_resources_legacy_url_does_not_replace_original_url():
+    resource = _paper_resource()
+    resource["resource_url"] = resource.pop("resource_original_url")
+    assert rule_paper.check_resources([resource]) == (
+        True, ["missing_key"], ["item[0] missing key 'resource_original_url'"],
     )
 
 
@@ -478,6 +520,8 @@ PAPER_LOCATION_KEYS = (
     "origin_url", "source", "version", "is_published", "is_accepted", "meta_db_name",
 )
 
+PAPER_LOCATION_URL_KEYS = ("pdf_url", "landing_page_url", "source_url", "origin_url")
+
 
 PAPER_SOURCE_KEYS = (
     "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
@@ -487,9 +531,17 @@ PAPER_SOURCE_KEYS = (
 
 
 def _paper_location():
-    return {**dict.fromkeys(PAPER_LOCATION_KEYS), "license": "", "is_oa": "unknown",
-        "source": dict.fromkeys(PAPER_SOURCE_KEYS), "version": "publishedVersion",
-        "is_published": True, "is_accepted": True}
+    return {
+        "license": "", "is_oa": "unknown",
+        "pdf_url": "https://example.com/paper.pdf", "landing_page_url": "", "source_url": "", "origin_url": "",
+        "source": {
+            "id": "https://openalex.org/S123", "display_name": "Repository", "issn_l": None, "issn": None,
+            "is_oa": True, "is_in_doaj": False, "is_core": False, "listed_in": [], "type": "repository",
+            "host_organization": None, "host_organization_name": None,
+            "host_organization_lineage": [], "host_organization_lineage_names": [],
+        },
+        "version": "publishedVersion", "is_published": True, "is_accepted": True, "meta_db_name": "OpenAlex",
+    }
 
 
 @pytest.mark.parametrize(
@@ -562,6 +614,28 @@ def test_paper_locations_and_quanliang_locations_are_independent():
         [{**_paper_location(), "license": "", "is_oa": "true"}]
     ) == (False, [], [])
     assert rule_quanliang.check_locations([dict.fromkeys(PAPER_LOCATION_KEYS)])[1] == ["missing_key"]
+
+
+@pytest.mark.parametrize("field", PAPER_LOCATION_URL_KEYS)
+def test_paper_locations_each_url_can_be_the_only_nonempty_url(field):
+    location = {**_paper_location(), **dict.fromkeys(PAPER_LOCATION_URL_KEYS, "")}
+    assert rule_paper.check_locations([location])[1] == ["urls.empty"]
+
+    location[field] = "https://example.com/paper"
+    assert rule_paper.check_locations([location]) == (False, [], [])
+
+
+@pytest.mark.parametrize("field", PAPER_LOCATION_URL_KEYS)
+@pytest.mark.parametrize("value, label", [(None, "wrong_type"), ([], "wrong_type"), ("/relative", "invalid_url"), (" ", "invalid_url")])
+def test_paper_locations_checks_each_url_value(field, value, label):
+    location = {**_paper_location(), field: value}
+    assert rule_paper.check_locations([location])[1] == [f"{field}.{label}"]
+
+
+@pytest.mark.parametrize("value, label", [(None, "wrong_type"), (False, "wrong_type"), ("", "empty"), (" \t", "empty")])
+def test_paper_locations_requires_nonempty_metadata_source_name(value, label):
+    location = {**_paper_location(), "meta_db_name": value}
+    assert rule_paper.check_locations([location])[1] == [f"meta_db_name.{label}"]
 
 
 @pytest.mark.parametrize("is_oa", [None, "", "True", " true ", "invalid", True, False, 1, [], {}])
@@ -700,10 +774,35 @@ def test_paper_locations_source_collects_missing_keys_in_nonempty_object():
     )
 
 
-def test_paper_locations_source_allows_extra_keys_without_value_constraints():
+def test_paper_locations_source_allows_extra_keys():
     location = _paper_location()
     location["source"]["extra"] = "allowed"
     assert rule_paper.check_locations([location]) == (False, [], [])
+
+
+@pytest.mark.parametrize("key, value", [
+    ("id", None), ("display_name", []), ("issn_l", 1), ("issn", [1]),
+    ("is_oa", 2), ("is_in_doaj", "false"), ("is_core", None), ("listed_in", [False]),
+    ("type", {}), ("host_organization", []), ("host_organization_name", True),
+    ("host_organization_lineage", ""), ("host_organization_lineage_names", [{}]),
+])
+def test_paper_locations_source_checks_each_nested_value(key, value):
+    location = _paper_location()
+    location["source"][key] = value
+
+    result = rule_paper.check_locations([location])
+    assert result[1] == [f"source.{key}.wrong_type"]
+    assert result[2][0].startswith(f"item[0].source.{key} must be ")
+
+
+def test_paper_locations_source_accumulates_missing_and_invalid_values():
+    location = _paper_location()
+    del location["source"]["id"]
+    location["source"].update(issn=["1234-5678", None], is_oa="true")
+
+    assert rule_paper.check_locations([location])[1] == [
+        "source.missing_key", "source.issn.wrong_type", "source.is_oa.wrong_type",
+    ]
 
 
 @pytest.mark.parametrize("version", ["publishedVersion", "acceptedVersion", "submittedVersion", ""])

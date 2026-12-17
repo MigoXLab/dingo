@@ -8,6 +8,8 @@
 
 下表列出标签后缀，实际结果统一添加字段名前缀，例如 `access_oa_status.oa_status_mismatch`。
 
+论文实体字段和数据类型参照 [飞书字段表](https://aicarrier.feishu.cn/wiki/DJZxw9kc7iVHYpkUmWacZyV9n2f?table=tblhbBwCuanqaF0M&view=vewDWa13ft)。
+
 `missing_field` 由 [BaseFieldValidation.eval()](../../dingo/model/rule/scibase/base_field_validation.py) 在调用字段检查函数前检查；检查可能一次报告多个标签。没有检出错误时返回 `QUALITY_GOOD`。
 
 统计按“字段 + 标签后缀”计数，共享后缀在不同字段分别计数；不包含 `QUALITY_GOOD`，也不包含配置了未注册字段时产生的 `<字段名>.unsupported_field`。
@@ -45,23 +47,37 @@
 | `access_xinghe_repository_model_version` | 5 |
 | `primary_location` | 4 |
 | `best_oa_location` | 4 |
-| 下表中的 30 个类型校验字段 | 60（每个字段 2 个） |
-| **合计** | **383** |
-
-## 仅校验类型的字段
-
-下列字段缺失时标记 `missing_field`，值的类型不符时标记 `wrong_type`。`null` 和序列化后的数字、对象或列表字符串不会转换。空字符串、空对象和空列表在类型匹配时通过。列表同时检查每个元素的类型，对象内部字段不作校验。
-
-| 飞书字段类型 | 校验要求 | 字段 |
-|---|---|---|
-| String | 字符串 | `access_xinghe_repository_content_type`、`access_xinghe_repository_file_format`、`access_xinghe_repository_file_type`、`access_xinghe_repository_origin_url`、`access_xinghe_repository_processed_path`、`publication_venue_type`、`track_id`、`unique_id` |
-| Integer | 整数，布尔值按类型错误处理 | `access_xinghe_repository_is_broken`、`access_xinghe_repository_page_cnt`、`citation_count`、`influential_citation_count`、`reference_count` |
-| long | 整数，布尔值按类型错误处理 | `access_xinghe_repository_content_length` |
-| timestamp (seconds) | 整数，布尔值按类型错误处理 | `access_xinghe_repository_obtain_timestamp` |
-| Float | 浮点数 | `fwci` |
-| Object | 字典 | `citation_normalized_percentile`、`cited_by_percentile_year`、`classifications`、`identifiers`、`primary_topic` |
-| List[object] | 字典列表 | `concepts`、`fieldsOfStudy`、`s2fieldsofstudy`、`topics` |
-| List[string] | 字符串列表 | `funding_information`、`indexed_in`、`keywords`、`publication_publisher`、`type` |
+| `access_xinghe_repository_content_length` | 3 |
+| `access_xinghe_repository_content_type` | 3 |
+| `access_xinghe_repository_file_format` | 3 |
+| `access_xinghe_repository_file_type` | 3 |
+| `access_xinghe_repository_is_broken` | 3 |
+| `access_xinghe_repository_obtain_timestamp` | 3 |
+| `access_xinghe_repository_origin_url` | 3 |
+| `access_xinghe_repository_page_cnt` | 3 |
+| `access_xinghe_repository_processed_path` | 3 |
+| `citation_count` | 3 |
+| `citation_normalized_percentile` | 6 |
+| `cited_by_percentile_year` | 7 |
+| `classifications` | 2 |
+| `concepts` | 2 |
+| `fieldsOfStudy` | 2 |
+| `funding_information` | 2 |
+| `fwci` | 3 |
+| `identifiers` | 9 |
+| `indexed_in` | 2 |
+| `influential_citation_count` | 3 |
+| `keywords` | 2 |
+| `primary_topic` | 2 |
+| `publication_publisher` | 2 |
+| `publication_venue_type` | 2 |
+| `reference_count` | 3 |
+| `s2fieldsofstudy` | 2 |
+| `topics` | 2 |
+| `track_id` | 3 |
+| `type` | 3 |
+| `unique_id` | 2 |
+| **合计** | **414** |
 
 ## metadata_type
 
@@ -524,3 +540,252 @@
 | `wrong_type` | 字段类型错误 | 值不是对象时标记。`null` 允许通过。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。允许额外 key。 |
+
+## access_xinghe_repository_content_length
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_content_length` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `out_of_range` | 长度超出范围 | 文件长度小于 0。 |
+
+## access_xinghe_repository_content_type
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_content_type` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `unsupported_value` | MIME 类型不受支持 | 值须匹配随包附带的 MIME 类型清单，忽略大小写。填写媒体类型本身。 [MIME 清单来源](https://mimetype.io/all-types) |
+
+## access_xinghe_repository_file_format
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_file_format` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `unsupported_value` | 文件格式不受支持 | 支持 libmagic 5.48 的扩展名、表中列举的 `html`、`ogg` 及 `unknown`，忽略大小写。 [扩展名清单来源](https://github.com/file/file/tree/FILE5_48/magic/Magdir) |
+
+## access_xinghe_repository_file_type
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_file_type` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `unsupported_value` | 文件类型不受支持 | 值须为 `paper`、`ebook`、`textbook`、`patent`、`report` 或 `other`。 |
+
+## access_xinghe_repository_is_broken
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_is_broken` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数或 `null`，布尔值按类型错误处理。 |
+| `unsupported_value` | 损坏状态不受支持 | 整数状态须为 `0`（正常）、`1`（损坏）、`2`（大 PDF 未检测）或 `3`（非 PDF 未检测）。 [文件完整性校验](https://aicarrier.feishu.cn/wiki/SV6nwCSfcirKZ3kXpA2c1XjmnIc) |
+
+## access_xinghe_repository_obtain_timestamp
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_obtain_timestamp` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为表示 Unix 秒的整数或浮点数，布尔值按类型错误处理。 |
+| `out_of_range` | 时间戳不是有限数 | 浮点值为无穷大或 NaN。 |
+
+## access_xinghe_repository_origin_url
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_origin_url` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `invalid_url` | URL 格式错误 | 非空值须为带主机的 HTTP(S) 绝对 URL，允许 `""`。 |
+
+## access_xinghe_repository_page_cnt
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_page_cnt` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数或 `null`，布尔值按类型错误处理。 |
+| `out_of_range` | 页数超出范围 | 页数小于 0。 [文件完整性校验](https://aicarrier.feishu.cn/wiki/SV6nwCSfcirKZ3kXpA2c1XjmnIc) |
+
+## access_xinghe_repository_processed_path
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_processed_path` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `required` | 处理后路径为空 | `access_xinghe_repository_process_status` 为整数 `1` 或字符串 `"1"` 时，路径必须有非空白内容。 |
+
+## citation_count
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `citation_count` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `out_of_range` | 被引次数超出范围 | 被引次数小于 0。 |
+
+## citation_normalized_percentile
+
+字段定义见 [OpenAlex Works 属性](https://help.openalex.org/data/works/attributes/)。
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `citation_normalized_percentile` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `value.wrong_type` | 百分位值类型错误 | `value` 存在时须为数值，布尔值按类型错误处理。 |
+| `value.out_of_range` | 百分位值超出范围 | `value` 须在 0 到 1 之间，含边界。 |
+| `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 存在时须为布尔值。 |
+| `is_in_top_10_percent.wrong_type` | 前 10% 标记类型错误 | `is_in_top_10_percent` 存在时须为布尔值。 |
+
+## cited_by_percentile_year
+
+字段定义见 [OpenAlex Works 属性](https://help.openalex.org/data/works/attributes/)。
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `cited_by_percentile_year` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `min.wrong_type` | 下界类型错误 | `min` 存在时须为数值，布尔值按类型错误处理。 |
+| `min.out_of_range` | 下界超出范围 | `min` 须在 0 到 100 之间，含边界。 |
+| `max.wrong_type` | 上界类型错误 | `max` 存在时须为数值，布尔值按类型错误处理。 |
+| `max.out_of_range` | 上界超出范围 | `max` 须在 0 到 100 之间，含边界。 |
+| `range_order` | 上下界顺序错误 | 两个边界都存在时，`min` 须小于或等于 `max`。 |
+
+## classifications
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `classifications` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象，允许空对象 `{}`。 |
+
+## concepts
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `concepts` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象列表，允许 `[]`。 |
+
+## fieldsOfStudy
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `fieldsOfStudy` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象列表，允许 `[]`。 |
+
+## funding_information
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `funding_information` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串列表，允许 `[]`。 |
+
+## fwci
+
+字段定义见 [OpenAlex Works 属性](https://help.openalex.org/data/works/attributes/)。
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `fwci` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为浮点数或 `null`。 |
+| `out_of_range` | FWCI 超出范围 | FWCI 为负数、无穷大或 NaN。 |
+
+## identifiers
+
+DOI 值可以省略、为 `null` 或为 `""`。收录来源的对应规则见 [星河图书馆 QA 测试代码](https://aicarrier.feishu.cn/wiki/WwGvw5iZ8iPZfmkx3I3cdxStnLQ)。
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `identifiers` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象，允许空对象 `{}`。 |
+| `doi_key_not_normalized` | DOI 键名不规范 | DOI 键须精确写为 `doi`。 |
+| `doi.empty` | DOI 值为空白 | DOI 值为仅含空白的字符串。 |
+| `doi.wrong_type` | DOI 值类型错误 | 非空 DOI 值须为字符串。 |
+| `doi.not_lowercase` | DOI 包含大写字母 | 非空 DOI 值须为小写。 |
+| `doi.format_invalid` | DOI 格式错误 | 非空 DOI 值须符合 DOI 格式，填写去掉 URL 前缀的 DOI。 |
+| `doi.error_prefix` | DOI 使用测试前缀 | DOI 使用了保留给测试的前缀。 |
+| `missing_source` | 缺少收录来源 | 标识符对象非空时，`indexed_in` 中的每个来源名都须有对应的键。 |
+
+## indexed_in
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `indexed_in` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串列表，允许 `[]`。 接受上游新增的收录来源名。 |
+
+## influential_citation_count
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `influential_citation_count` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `out_of_range` | 高影响力被引次数超出范围 | 高影响力被引次数小于 0。 |
+
+## keywords
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `keywords` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串列表，允许 `[]`。 |
+
+## primary_topic
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `primary_topic` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象，允许空对象 `{}`。 |
+
+## publication_publisher
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `publication_publisher` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串列表，允许 `[]`。 |
+
+## publication_venue_type
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `publication_venue_type` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 接受上游新增的发表载体类型，允许空字符串。 |
+
+## reference_count
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `reference_count` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `out_of_range` | 参考文献数超出范围 | 参考文献数小于 0。 |
+
+## s2fieldsofstudy
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `s2fieldsofstudy` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象列表，允许 `[]`。 |
+
+## topics
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `topics` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为对象列表，允许 `[]`。 |
+
+## track_id
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `track_id` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `invalid_format` | 追踪标识格式错误 | 值须可解析为 UUIDv4。 |
+
+## type
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `type` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串列表，允许 `[]`。 |
+| `not_lowercase` | 类型名称包含大写字母 | 类型名称须为小写，允许上游新增的类型。 |
+
+## unique_id
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `unique_id` 字段。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 允许空字符串。 |

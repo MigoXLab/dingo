@@ -61,11 +61,11 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
 @pytest.mark.parametrize(
     "field, valid, invalid",
     [
-        ("track_id", "", None),
-        ("access_xinghe_repository_origin_url", "any string", 42),
-        ("citation_count", -1, True),
+        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", None),
+        ("access_xinghe_repository_origin_url", "https://example.com/paper.pdf", 42),
+        ("citation_count", 0, True),
         ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
-        ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, 1_700_000_000.0),
+        ("access_xinghe_repository_obtain_timestamp", 1_700_000_000.125, "1700000000"),
         ("fwci", 1.0, 1),
         ("identifiers", {}, "{}"),
         ("fieldsOfStudy", [{}], [{}, "Physics"]),
@@ -80,6 +80,88 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     assert model.eval(Data(**{field: valid})).status is False
     assert model.eval(Data(**{field: invalid})).label == [f"{field}.wrong_type"]
     assert model.eval(Data()).label == [f"{field}.missing_field"]
+
+
+@pytest.mark.parametrize("field, value, error", [
+    ("access_xinghe_repository_content_length", -1, "out_of_range"),
+    ("access_xinghe_repository_content_type", "application/pdf", None),
+    ("access_xinghe_repository_content_type", "Application/PDF", None),
+    ("access_xinghe_repository_content_type", "application/unsupported-example", "unsupported_value"),
+    ("access_xinghe_repository_content_type", "", "unsupported_value"),
+    ("access_xinghe_repository_file_format", "docx", None),
+    ("access_xinghe_repository_file_format", "ogg", None),
+    ("access_xinghe_repository_file_format", "html", None),
+    ("access_xinghe_repository_file_format", "unknown", None),
+    ("access_xinghe_repository_file_format", "not-a-file-format", "unsupported_value"),
+    ("access_xinghe_repository_file_type", "textbook", None),
+    ("access_xinghe_repository_file_type", "video", "unsupported_value"),
+    ("access_xinghe_repository_is_broken", 3, None),
+    ("access_xinghe_repository_is_broken", None, None),
+    ("access_xinghe_repository_is_broken", 4, "unsupported_value"),
+    ("access_xinghe_repository_is_broken", False, "wrong_type"),
+    ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, None),
+    ("access_xinghe_repository_obtain_timestamp", float("inf"), "out_of_range"),
+    ("access_xinghe_repository_origin_url", "", None),
+    ("access_xinghe_repository_origin_url", "paper.pdf", "invalid_url"),
+    ("access_xinghe_repository_page_cnt", None, None),
+    ("access_xinghe_repository_page_cnt", -1, "out_of_range"),
+    ("citation_count", -1, "out_of_range"),
+    ("influential_citation_count", -1, "out_of_range"),
+    ("reference_count", -1, "out_of_range"),
+    ("fwci", None, None),
+    ("fwci", -0.1, "out_of_range"),
+    ("fwci", float("nan"), "out_of_range"),
+    ("citation_normalized_percentile", None, None),
+    ("citation_normalized_percentile", {"value": 0.99962, "is_in_top_1_percent": True}, None),
+    ("citation_normalized_percentile", {"value": 1.1}, "value.out_of_range"),
+    ("citation_normalized_percentile", {"value": True}, "value.wrong_type"),
+    ("citation_normalized_percentile", {"is_in_top_10_percent": 1}, "is_in_top_10_percent.wrong_type"),
+    ("cited_by_percentile_year", None, None),
+    ("cited_by_percentile_year", {"min": 99, "max": 100}, None),
+    ("cited_by_percentile_year", {"min": 100, "max": 99}, "range_order"),
+    ("cited_by_percentile_year", {"max": 101}, "max.out_of_range"),
+    ("cited_by_percentile_year", {"min": "0"}, "min.wrong_type"),
+    ("track_id", "b3bca202-fd0f-19b1-9823-c5188119a367", "invalid_format"),
+    ("track_id", "", "invalid_format"),
+    ("type", ["new-source-type"], None),
+    ("type", ["Journal Article"], "not_lowercase"),
+    ("publication_venue_type", "New Source Type", None),
+    ("indexed_in", ["new-index"], None),
+])
+def test_paper_added_field_validity(field, value, error):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("status, path, label", [
+    (0, "", "QUALITY_GOOD"),
+    (1, "s3://repository/paper", "QUALITY_GOOD"),
+    (1, "", "access_xinghe_repository_processed_path.required"),
+    ("1", " \t", "access_xinghe_repository_processed_path.required"),
+])
+def test_paper_processed_path_depends_on_process_status(status, path, label):
+    model = rule_paper.RulePaperFieldValidation()
+    field = "access_xinghe_repository_processed_path"
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    record = Data(access_xinghe_repository_processed_path=path, access_xinghe_repository_process_status=status)
+    assert model.eval(record).label == [label]
+
+
+@pytest.mark.parametrize("identifiers, indexed_in, label", [
+    ({}, ["openalex"], "QUALITY_GOOD"),
+    ({"openalex": {"id": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, ["openalex"], "QUALITY_GOOD"),
+    ({"openalex": "W42"}, ["openalex", "arxiv"], "identifiers.missing_source"),
+    ({"DOI": "10.1038/s41586-025-00001-0"}, [], "identifiers.doi_key_not_normalized"),
+    ({"doi": "https://doi.org/10.1038/s41586-025-00001-0"}, [], "identifiers.doi.format_invalid"),
+])
+def test_paper_identifiers_uses_canonical_doi_and_indexes(identifiers, indexed_in, label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["identifiers"]})
+
+    assert model.eval(Data(identifiers=identifiers, indexed_in=indexed_in)).label == [label]
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,11 @@
 """Paper metadata validation with independently configurable field checks."""
 
+import json
+from math import isfinite
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
@@ -13,6 +17,13 @@ from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, c
                                                        check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
                                                        check_publication_venue_name_unified, check_references, check_related_works, check_title)
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
+
+
+with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encoding="utf-8") as registry_file:
+    _FILE_TYPE_REGISTRY = json.load(registry_file)
+_MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
+# The field definitions also name html and ogg, which lack libmagic extension annotations.
+_FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
 
 
 def _check_url(value: str) -> bool:
@@ -449,33 +460,47 @@ def check_access_xinghe_repository_content_length(access_xinghe_repository_conte
         or isinstance(access_xinghe_repository_content_length, bool)
     ):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_content_length < 0:
+        return BaseFieldValidation._fail("out_of_range", "content length must be non-negative")
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_content_type(access_xinghe_repository_content_type: Any) -> ValidationResult:
     if not isinstance(access_xinghe_repository_content_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_content_type.lower() not in _MIME_TYPES:
+        return BaseFieldValidation._fail("unsupported_value", "value must be a MIME type listed by mimetype.io")
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_file_format(access_xinghe_repository_file_format: Any) -> ValidationResult:
     if not isinstance(access_xinghe_repository_file_format, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_format.lower() not in _FILE_FORMATS:
+        return BaseFieldValidation._fail("unsupported_value", "value must be a supported file format or 'unknown'")
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_file_type(access_xinghe_repository_file_type: Any) -> ValidationResult:
     if not isinstance(access_xinghe_repository_file_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_type not in {"paper", "ebook", "textbook", "patent", "report", "other"}:
+        return BaseFieldValidation._fail(
+            "unsupported_value", "value must be one of paper, ebook, textbook, patent, report or other",
+        )
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_is_broken(access_xinghe_repository_is_broken: Any) -> ValidationResult:
+    if access_xinghe_repository_is_broken is None:
+        return BaseFieldValidation._ok()
     if (
         not isinstance(access_xinghe_repository_is_broken, int)
         or isinstance(access_xinghe_repository_is_broken, bool)
     ):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_is_broken not in (0, 1, 2, 3):
+        return BaseFieldValidation._fail("unsupported_value", "value must be 0, 1, 2 or 3")
     return BaseFieldValidation._ok()
 
 
@@ -483,49 +508,93 @@ def check_access_xinghe_repository_obtain_timestamp(
     access_xinghe_repository_obtain_timestamp: Any,
 ) -> ValidationResult:
     if (
-        not isinstance(access_xinghe_repository_obtain_timestamp, int)
+        not isinstance(access_xinghe_repository_obtain_timestamp, (int, float))
         or isinstance(access_xinghe_repository_obtain_timestamp, bool)
     ):
-        return BaseFieldValidation._fail("wrong_type", "value must be an integer timestamp")
+        return BaseFieldValidation._fail("wrong_type", "value must be a numeric timestamp in Unix seconds")
+    if (
+        isinstance(access_xinghe_repository_obtain_timestamp, float)
+        and not isfinite(access_xinghe_repository_obtain_timestamp)
+    ):
+        return BaseFieldValidation._fail("out_of_range", "timestamp must be finite")
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_origin_url(access_xinghe_repository_origin_url: Any) -> ValidationResult:
     if not isinstance(access_xinghe_repository_origin_url, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_origin_url and not _check_url(access_xinghe_repository_origin_url):
+        return BaseFieldValidation._fail("invalid_url", "value must be an http(s) URL when present")
     return BaseFieldValidation._ok()
 
 
 def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: Any) -> ValidationResult:
+    if access_xinghe_repository_page_cnt is None:
+        return BaseFieldValidation._ok()
     if (
         not isinstance(access_xinghe_repository_page_cnt, int)
         or isinstance(access_xinghe_repository_page_cnt, bool)
     ):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if access_xinghe_repository_page_cnt < 0:
+        return BaseFieldValidation._fail("out_of_range", "page count must be non-negative")
     return BaseFieldValidation._ok()
 
 
-def check_access_xinghe_repository_processed_path(access_xinghe_repository_processed_path: Any) -> ValidationResult:
+def check_access_xinghe_repository_processed_path(
+    access_xinghe_repository_processed_path: Any, access_xinghe_repository_process_status: Any = None,
+) -> ValidationResult:
     if not isinstance(access_xinghe_repository_processed_path, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    status = access_xinghe_repository_process_status
+    processed = status == "1" or (type(status) is int and status == 1)
+    if processed and not access_xinghe_repository_processed_path.strip():
+        return BaseFieldValidation._fail("required", "value is required when process_status=1")
     return BaseFieldValidation._ok()
 
 
 def check_citation_count(citation_count: Any) -> ValidationResult:
     if not isinstance(citation_count, int) or isinstance(citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if citation_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "citation count must be non-negative")
     return BaseFieldValidation._ok()
 
 
 def check_citation_normalized_percentile(citation_normalized_percentile: Any) -> ValidationResult:
+    if citation_normalized_percentile is None:
+        return BaseFieldValidation._ok()
     if not isinstance(citation_normalized_percentile, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if "value" in citation_normalized_percentile:
+        value = citation_normalized_percentile["value"]
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
+        if not 0 <= value <= 1:
+            return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
+    for key in ("is_in_top_1_percent", "is_in_top_10_percent"):
+        if key in citation_normalized_percentile and not isinstance(citation_normalized_percentile[key], bool):
+            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be a boolean")
     return BaseFieldValidation._ok()
 
 
 def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationResult:
+    if cited_by_percentile_year is None:
+        return BaseFieldValidation._ok()
     if not isinstance(cited_by_percentile_year, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    for key in ("min", "max"):
+        if key not in cited_by_percentile_year:
+            continue
+        value = cited_by_percentile_year[key]
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be numeric")
+        if not 0 <= value <= 100:
+            return BaseFieldValidation._fail(f"{key}.out_of_range", f"{key} must be between 0 and 100")
+    min_percentile = cited_by_percentile_year.get("min")
+    max_percentile = cited_by_percentile_year.get("max")
+    if min_percentile is not None and max_percentile is not None and min_percentile > max_percentile:
+        return BaseFieldValidation._fail("range_order", "min must not be greater than max")
     return BaseFieldValidation._ok()
 
 
@@ -554,14 +623,29 @@ def check_funding_information(funding_information: Any) -> ValidationResult:
 
 
 def check_fwci(fwci: Any) -> ValidationResult:
+    if fwci is None:
+        return BaseFieldValidation._ok()
     if not isinstance(fwci, float):
         return BaseFieldValidation._fail("wrong_type", "value must be a floating-point number")
+    if not isfinite(fwci) or fwci < 0:
+        return BaseFieldValidation._fail("out_of_range", "FWCI must be finite and non-negative")
     return BaseFieldValidation._ok()
 
 
-def check_identifiers(identifiers: Any) -> ValidationResult:
+def check_identifiers(identifiers: Any, indexed_in: Any = None) -> ValidationResult:
     if not isinstance(identifiers, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if any(isinstance(key, str) and key.strip().casefold() == "doi" and key != "doi" for key in identifiers):
+        return BaseFieldValidation._fail("doi_key_not_normalized", "DOI key must be 'doi'")
+    doi = identifiers.get("doi")
+    if doi is not None and doi != "":
+        invalid, labels, reasons = check_doi(doi, "paper")
+        if invalid:
+            return True, [f"doi.{label}" for label in labels], [f"doi: {reason}" for reason in reasons]
+    if identifiers and isinstance(indexed_in, list):
+        missing_sources = [source for source in indexed_in if isinstance(source, str) and source not in identifiers]
+        if missing_sources:
+            return BaseFieldValidation._fail("missing_source", f"missing identifiers for indexed_in: {missing_sources}")
     return BaseFieldValidation._ok()
 
 
@@ -574,6 +658,8 @@ def check_indexed_in(indexed_in: Any) -> ValidationResult:
 def check_influential_citation_count(influential_citation_count: Any) -> ValidationResult:
     if not isinstance(influential_citation_count, int) or isinstance(influential_citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if influential_citation_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "influential citation count must be non-negative")
     return BaseFieldValidation._ok()
 
 
@@ -607,6 +693,8 @@ def check_publication_venue_type(publication_venue_type: Any) -> ValidationResul
 def check_reference_count(reference_count: Any) -> ValidationResult:
     if not isinstance(reference_count, int) or isinstance(reference_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if reference_count < 0:
+        return BaseFieldValidation._fail("out_of_range", "reference count must be non-negative")
     return BaseFieldValidation._ok()
 
 
@@ -625,12 +713,20 @@ def check_topics(topics: Any) -> ValidationResult:
 def check_track_id(track_id: Any) -> ValidationResult:
     if not isinstance(track_id, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    try:
+        version = UUID(track_id).version
+    except ValueError:
+        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
+    if version != 4:
+        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
     return BaseFieldValidation._ok()
 
 
 def check_type(paper_type: Any) -> ValidationResult:
     if not isinstance(paper_type, list) or not all(isinstance(item, str) for item in paper_type):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    if any(item != item.lower() for item in paper_type):
+        return BaseFieldValidation._fail("not_lowercase", "type elements must be lowercase")
     return BaseFieldValidation._ok()
 
 
@@ -741,7 +837,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("access_xinghe_repository_page_cnt"),
         ),
         "access_xinghe_repository_processed_path": lambda record: check_access_xinghe_repository_processed_path(
-            record.get("access_xinghe_repository_processed_path"),
+            record.get("access_xinghe_repository_processed_path"), record.get("access_xinghe_repository_process_status"),
         ),
         "citation_count": lambda record: check_citation_count(record.get("citation_count")),
         "citation_normalized_percentile": lambda record: check_citation_normalized_percentile(
@@ -755,7 +851,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "fieldsOfStudy": lambda record: check_fields_of_study(record.get("fieldsOfStudy")),
         "funding_information": lambda record: check_funding_information(record.get("funding_information")),
         "fwci": lambda record: check_fwci(record.get("fwci")),
-        "identifiers": lambda record: check_identifiers(record.get("identifiers")),
+        "identifiers": lambda record: check_identifiers(record.get("identifiers"), record.get("indexed_in")),
         "indexed_in": lambda record: check_indexed_in(record.get("indexed_in")),
         "influential_citation_count": lambda record: check_influential_citation_count(
             record.get("influential_citation_count"),

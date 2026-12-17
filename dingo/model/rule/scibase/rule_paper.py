@@ -9,15 +9,14 @@ from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
-from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
 from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
-                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256, check_best_oa_location, check_citations,
-                                                       check_cited_by_api_url, check_doi, check_language, check_metadata_type, check_primary_location,
-                                                       check_publication_published_date, check_publication_published_year,
-                                                       check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
-                                                       check_publication_venue_name_unified, check_references, check_related_works, check_title)
+                                                       check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256)
+from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
+from dingo.model.rule.scibase.base_check_paper import (check_best_oa_location, check_citations, check_cited_by_api_url, check_doi, check_language, check_metadata_type, check_primary_location,
+                                                       check_publication_published_date, check_publication_published_year, check_publication_venue_biblio_issue, check_publication_venue_biblio_pages,
+                                                       check_publication_venue_biblio_volume, check_publication_venue_issn, check_publication_venue_name_unified, check_references, check_related_works,
+                                                       check_title)
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
-
 
 with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encoding="utf-8") as registry_file:
     _FILE_TYPE_REGISTRY = json.load(registry_file)

@@ -18,6 +18,7 @@ from dingo.exec.spark import SparkExecutor
 from dingo.io import ResultInfo, SummaryModel
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.text_quality.llm_text_quality_v5 import LLMTextQualityV5
 
 JUDGE = "LLMTextQualityV5"
 JUDGE_CONFIG = {"model": "test-model", "key": "test-key", "api_url": "http://judge.invalid"}
@@ -53,6 +54,14 @@ RESULT_SAVE = {
     "default": {},
     "merge_all_labels": {"merge": True, "all_labels": True, "good": True},
 }
+
+
+@pytest.fixture(autouse=True)
+def restore_judge_config():
+    """The executors write the judge config onto the class; put it back after each test."""
+    original = LLMTextQualityV5.dynamic_config.model_copy(deep=True)
+    yield
+    LLMTextQualityV5.dynamic_config = original
 
 
 @pytest.fixture

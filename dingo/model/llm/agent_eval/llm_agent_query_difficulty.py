@@ -270,24 +270,39 @@ class LLMAgentQueryDifficulty(BaseLLMAgentEval):
 
     @classmethod
     def _difficulty_score(cls, scoring_matrix) -> Optional[float]:
-        """把 ``weighted_score`` 归一到 0~1，只作难度读数，不参与判定。
+        """按三轴算加权分并归一到 0~1，只作难度读数，不参与判定。
 
-        模型漏写或写了非数字时，三轴都在各自范围内才按公式重算；再拿不到
-        就返回 ``None``，不猜一个数。
+        ``E``、``T_num``、``R`` 都在各自范围内时，按 prompt 里的公式
+        ``3.0*E + 2.0*T_num + 1.5*R`` 自己算，不信判官写的 ``weighted_score``：
+        两者对不上时三轴才是判官的实际打分，``weighted_score`` 只是它的心算。
+        三轴缺失、非数字或越界时才退回 ``weighted_score``；再拿不到就返回
+        ``None``，不猜一个数。
         """
         if not isinstance(scoring_matrix, dict):
             return None
-        value = _as_number(scoring_matrix.get("weighted_score"))
+        reported = _as_number(scoring_matrix.get("weighted_score"))
+        value = cls._axes_weighted_score(scoring_matrix)
         if value is None:
-            value = 0.0
-            for name, low, high, weight in _AXES:
-                number = _as_number(scoring_matrix.get(name))
-                if number is None or not low <= number <= high:
-                    return None
-                value += number * weight
-        if not math.isfinite(value):
+            value = reported
+        elif reported is not None and abs(reported - value) > 1e-6:
+            log.warning(
+                f"{cls.__name__} weighted_score {reported} disagrees with the axes "
+                f"({value}); scoring from the axes"
+            )
+        if value is None or not math.isfinite(value):
             return None
         return round(max(0.0, min(1.0, value / MAX_WEIGHTED_SCORE)), 4)
+
+    @staticmethod
+    def _axes_weighted_score(scoring_matrix: dict) -> Optional[float]:
+        """三轴都是数字且在范围内时返回加权和，否则返回 ``None``。"""
+        value = 0.0
+        for name, low, high, weight in _AXES:
+            number = _as_number(scoring_matrix.get(name))
+            if number is None or not low <= number <= high:
+                return None
+            value += number * weight
+        return value
 
     @classmethod
     def _mark_undeterminable(cls, result: EvalDetail, annotation: dict) -> None:

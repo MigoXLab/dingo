@@ -7,6 +7,7 @@ import pytest
 
 from dingo.io import Data
 from dingo.model import Model
+from dingo.model.llm.agent_eval import llm_agent_query_difficulty as difficulty_module
 from dingo.model.llm.agent_eval.llm_agent_query_difficulty import QUERY_DIFFICULTY_PROMPT, LLMAgentQueryDifficulty
 from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.utils.exception import ConvertJsonError
@@ -136,6 +137,46 @@ def test_score_clamps_and_gives_up_when_the_weighted_score_is_unusable(weighted_
 ])
 def test_score_is_recomputed_from_the_axes_only_when_they_are_in_range(matrix, expected):
     assert LLMAgentQueryDifficulty._difficulty_score(matrix) == expected
+
+
+# 三轴齐全且在范围内时，分数按 prompt 的公式由三轴算出，判官写的 weighted_score 不算数。
+@pytest.mark.parametrize("matrix, expected", [
+    ({"E": 3, "T_num": 4, "R": 3, "weighted_score": 5}, 1.0),         # 9 + 8 + 4.5 = 21.5，判官写成 5
+    ({"E": 1, "T_num": 1, "R": 1, "weighted_score": 21.5}, 0.3023),    # 3 + 2 + 1.5 = 6.5，判官写成满分
+    ({"E": 1, "T_num": 2, "R": 3, "weighted_score": 20}, 0.5349),      # 3 + 4 + 4.5 = 11.5，三轴各不相同，权重错位会变
+    ({"E": 2, "T_num": 2, "R": 2, "weighted_score": 13.0}, 0.6047),    # 两者一致
+    ({"E": 2, "T_num": 2, "R": 2, "weighted_score": "13"}, 0.6047),
+])
+def test_axes_decide_the_score_when_the_weighted_score_disagrees(matrix, expected):
+    assert LLMAgentQueryDifficulty._difficulty_score(matrix) == expected
+
+
+# 三轴用不了时才退回 weighted_score。
+@pytest.mark.parametrize("matrix, expected", [
+    ({"E": 3, "T_num": 3, "R": 9, "weighted_score": 18}, 0.8372),       # R 越界
+    ({"E": 3, "T_num": 3, "weighted_score": 18}, 0.8372),               # 缺 R
+    ({"E": True, "T_num": 3, "R": 2, "weighted_score": 18}, 0.8372),    # 布尔值不算数字
+    ({"E": "x", "T_num": 3, "R": 2, "weighted_score": "abc"}, None),
+])
+def test_weighted_score_is_only_a_fallback_when_the_axes_are_unusable(matrix, expected):
+    assert LLMAgentQueryDifficulty._difficulty_score(matrix) == expected
+
+
+def test_process_response_scores_from_the_axes():
+    data = labeling_output("hard")
+    data["scoring_matrix"].update({"E": 3, "T_num": 4, "R": 3, "weighted_score": 5})
+    res = LLMAgentQueryDifficulty.process_response(json.dumps(data, ensure_ascii=False))
+    assert res.score == 1.0
+    assert json.loads(res.reason[1])["scoring_matrix"]["weighted_score"] == 5  # 判官原值仍留在 reason[1]
+
+
+def test_a_disagreeing_weighted_score_is_logged(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(difficulty_module.log, "warning", lambda msg, *a, **k: warnings.append(msg))
+    LLMAgentQueryDifficulty._difficulty_score({"E": 2, "T_num": 2, "R": 2, "weighted_score": 13})
+    assert warnings == []
+    LLMAgentQueryDifficulty._difficulty_score({"E": 1, "T_num": 1, "R": 1, "weighted_score": 21.5})
+    assert len(warnings) == 1 and "21.5" in warnings[0]
 
 
 def test_score_is_none_without_a_scoring_matrix():

@@ -171,8 +171,9 @@ class TestTheCallerCanDecideTheLanguageForTheWholeTrace:
         from dingo.model.llm.agent_eval.llm_agent_error_recovery import LLMAgentErrorRecovery
         from dingo.model.llm.agent_eval.llm_agent_plan_adherence import LLMAgentPlanAdherence
         from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
+        from dingo.model.llm.agent_eval.llm_agent_query_difficulty import LLMAgentQueryDifficulty
 
         for cls in (*self._judges(), LLMAgentPlanQuality, LLMAgentPlanAdherence,
-                    LLMAgentErrorRecovery, LLMAgentArgumentCorrectness):
+                    LLMAgentErrorRecovery, LLMAgentArgumentCorrectness, LLMAgentQueryDifficulty):
             assert "same language as the input content" not in cls.prompt, cls.__name__
             assert "same language as the Task Objective" not in cls.prompt, cls.__name__

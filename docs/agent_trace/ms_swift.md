@@ -2,19 +2,19 @@
 
 使用 `dataset.format="ms_swift"` 读取 Agent 轨迹 JSONL：每行一个 JSON 对象，
 包含 `messages` 数组，一行转换成一个评估样本。本地目录输入只读取 `.jsonl` 文件。
-下文介绍通过 prepare 适配的 16 个指标，只处理主轨迹，不展开 `sub_agent_trajectory`。
+下文介绍通过 prepare 适配的 17 个指标，只处理主轨迹，不展开 `sub_agent_trajectory`。
 另外，[RuleAgentTraceReasoningSparsity](#reasoning-sparsity) 和
 [RuleAgentTraceEmptyAssistantTurn](#empty-assistant-turn) 直接读取原始 `messages`，
 无需 prepare；`RuleMsSwiftSchema` 直接读取完整原始记录。
 
 converter 只为 `evaluator[].evals` 中选中的指标生成辅助字段，并保留原始记录。
 下文通过 prepare 适配的每个指标单独配置 `evaluator[].fields`，映射到自己的 `<指标名>_<字段名>`。
-全部指标同时选择时共生成 24 个辅助字段；同一指标重复配置时，每条记录只转换一次。
+全部指标同时选择时共生成 26 个辅助字段；同一指标重复配置时，每条记录只转换一次。
 每个 preparer 独立提取；源字段缺失、类型错误或其他提取异常只会使该指标负责的
-辅助字段置为空，不会阻断同一条记录的其他 preparer。当前 24 个辅助字段的运行时
+辅助字段置为空，不会阻断同一条记录的其他 preparer。当前 26 个辅助字段的运行时
 类型均为字符串，因此失败值均为 `""`；合法的空工具调用仍保留为 JSON 字符串
 `{"tool_calls":[]}`（或对应的合法空结构），不与提取失败混淆。
-9 个 Agent Rule 和 7 个 Agent LLM metric 收到空 `content` 时会立即返回各自的
+9 个 Agent Rule 和 8 个 Agent LLM metric 收到空 `content` 时会立即返回各自的
 字段空值标签 `<类名>.ContentNull`，不再执行后续质检逻辑；具体指标名仍记录在
 `EvalDetail.metric` 中。LLM metric 也不会创建客户端或发起模型请求。
 
@@ -1092,7 +1092,7 @@ python examples/agent/empty_assistant_turn.py C:/path/to/traces.jsonl
 
 ## 三、LLM 指标
 
-本版 7 个 LLM 指标统一使用 `_messages_content()`，但分别生成自己的辅助字段。
+本版 8 个 LLM 指标统一使用 `_messages_content()`，但分别生成自己的辅助字段。
 下面每节独立说明该指标的输入适配方式；它们暂未分别实现工具、计划或错误事件提取。
 
 ### 1. LLMAgentArgumentCorrectness（工具参数正确性）
@@ -1544,6 +1544,126 @@ python examples/agent/empty_assistant_turn.py C:/path/to/traces.jsonl
 
 没有消息时 `content` 为字符串 `"[]"`。本版保留会话里的任务文本，但不将其提取为独立目标，也不划分多任务轨迹；任务完成评分需考虑这些输入边界。
 
+### 8. LLMAgentQueryDifficulty（查询难度）
+
+为查询难度打标准备完整顺序的会话文本；本版不单独抽取用户 query，也不传入工具定义或 `tool_calls`。
+
+**fields 配置**
+
+```json
+{
+  "prompt": "LLMAgentQueryDifficulty_prompt",
+  "content": "LLMAgentQueryDifficulty_content"
+}
+```
+
+生成 `LLMAgentQueryDifficulty_content`（JSON 字符串）和 `LLMAgentQueryDifficulty_prompt`（空字符串 `""`）。
+
+**读取与映射**
+
+| 源字段 | 转换后的路径或字段 | 处理方式 |
+|---|---|---|
+| `messages[].role` | `content[].role` | 原样保留，必须是字符串 |
+| `messages[].content` | `content[].content` | 原样保留，必须是字符串，不解析其中的 JSON 文本 |
+| `messages` 缺失或不是数组，或任一消息的 `role` / `content` 缺失、不是字符串（例如多模态的数组型 content） | `LLMAgentQueryDifficulty_prompt`、`LLMAgentQueryDifficulty_content` | preparer 抛错，两个辅助字段都置为 `""`，指标返回 `LLMAgentQueryDifficulty.ContentNull` |
+| 源记录的任务描述或 `prompt` | 辅助 `prompt` | 不提取或复制，固定为 `""` |
+| `tool_calls/reasoning_content/tools` 及其他消息、顶层字段 | 无对应输出 | 不进入精简会话 |
+
+**转换步骤**
+
+1. 调用 `_messages_content()`，按原始数组顺序遍历所有消息，保留所有角色，不筛选 assistant 或 tool。
+2. 每条消息生成 `{"role": message["role"], "content": message["content"]}`，其他键省略。
+3. 将消息列表序列化为 JSON 字符串，写入 `LLMAgentQueryDifficulty_content`；`LLMAgentQueryDifficulty_prompt` 固定为空字符串。
+
+**输入示例**
+
+```json
+{
+  "total_tool_calls": 1,
+  "messages": [
+    {"role":"user","content":"按论文超参复现 Swin-T 在 ImageNet-1k 上的训练精度"},
+    {
+      "role": "assistant",
+      "content": "先检查环境，再按论文超参启动训练",
+      "reasoning_content": "单模型按参复现",
+      "tool_calls": [{"id":"a","function":{"name":"shell","arguments":{"cmd":"python train.py"}}}]
+    },
+    {"role":"tool","tool_call_id":"a","content":"训练已启动"},
+    {"role":"assistant","content":"训练已启动，预计 6 小时后出结果","reasoning_content":""}
+  ]
+}
+```
+
+**转换结果**（`content` 解析后）
+
+```json
+[
+  {"role":"user","content":"按论文超参复现 Swin-T 在 ImageNet-1k 上的训练精度"},
+  {"role":"assistant","content":"先检查环境，再按论文超参启动训练"},
+  {"role":"tool","content":"训练已启动"},
+  {"role":"assistant","content":"训练已启动，预计 6 小时后出结果"}
+]
+```
+
+assistant 的 `reasoning_content` 和 `tool_calls` 不进入辅助 `content`。用户请求保留在会话里，但不会被抽取为 `prompt`。
+
+**判定与输出**
+
+这是打标指标，不是质量判定：三种标签都不产生 issue，不影响合格率。唯一的例外是输入为空，见本节末尾的 `ContentNull`。
+
+| 模型返回的 `annotation.label` | `label` | `verdict` | `applicable` | `score` |
+|---|---|---|---|---|
+| `hard` | `AGENT_QUERY_DIFFICULTY.HARD` | `pass` | `true` | `weighted_score / 21.5` |
+| `not_hard` | `AGENT_QUERY_DIFFICULTY.NOT_HARD` | `pass` | `true` | `weighted_score / 21.5` |
+| `undeterminable` | `AGENT_QUERY_DIFFICULTY.UNDETERMINABLE` | `n/a` | `false` | `null` |
+
+- `score` 只作难度读数，不参与判定；`threshold` 对本指标不生效。`21.5` 是三轴全部取满时的 `weighted_score`（`3.0×3 + 2.0×4 + 1.5×3`），结果保留 4 位小数并截到 0~1。`weighted_score` 缺失或不是数字时，用 `E`、`T_num`、`R` 按同一公式重算；三轴也不完整或越界时 `score` 为 `null`。
+- `undeterminable` 记 N/A：`undeterminable_reason` 为 `no_request` 时 `not_applicable_kind="structural"`、`not_applicable_code="no_request"`；其他原因记为 `declined`，`not_applicable_code="undeterminable"`。
+- `label` 不在三个枚举值内、响应里没有 `annotation` 对象或 JSON 无法解析时，按执行失败处理（`REVIEW_EXECUTION_ERROR.*`），不计入质量问题。
+- `content` 抽取失败或为空串时不调用模型，直接返回 `LLMAgentQueryDifficulty.ContentNull` 并记为 issue，这条记录进入 bad 计数。它表示指标根本没有运行（多半是 `fields` 映射或源数据的问题），不是难度标签。
+
+完整标注结果写入 `dingo_result`，`reason` 固定两个槽位：`reason[0]` 是 `annotation.reason`（没有则为空串），`reason[1]` 是整个标注结果的 JSON 字符串，包含 `time_audit`、`scoring_matrix`、`demands`、`annotation`、`trajectory`。下例为 `result_save.raw=true` 时的一行：
+
+```json
+"dingo_result": {
+  "eval_status": false,
+  "eval_details": {
+    "LLMAgentQueryDifficulty_prompt,LLMAgentQueryDifficulty_content": [
+      {
+        "metric": "LLMAgentQueryDifficulty",
+        "status": false,
+        "verdict": "pass",
+        "applicable": true,
+        "score": 0.6047,
+        "label": ["AGENT_QUERY_DIFFICULTY.NOT_HARD"],
+        "reason": [
+          "核心 query 是按给定超参复现单一模型……",
+          "{\"time_audit\": {…}, \"scoring_matrix\": {…}, \"demands\": […], \"annotation\": {…}, \"trajectory\": {…}}"
+        ]
+      }
+    ]
+  }
+}
+```
+
+**保存配置**
+
+本指标的三种标签都不是 issue。`result_save` 取默认值（`good=false`、`all_labels=false`、`merge=false`）时，非 issue 的 `EvalDetail` 既不写入结果文件，也不进入 summary 的 `type_count` 和 `label_stats`；默认只有返回 `ContentNull` 的记录会落盘，执行失败的记录同样不落盘。要让打标结果落盘，`result_save` 需二选一（如和其他指标共用同一个 `evaluator` 块而非按推荐拆块，还需额外开启 `"all_labels": true` 或 `"merge": true`，否则同块有其他指标报 issue 时会过滤掉本指标的非 issue 明细）：
+
+| 配置 | 落盘位置 |
+|---|---|
+| `"good": true` | 按标签分目录：`<输出目录>/<字段名>/AGENT_QUERY_DIFFICULTY/HARD.jsonl`、`NOT_HARD.jsonl`、`UNDETERMINABLE.jsonl`。`<字段名>` 是 `fields` 的值用逗号拼接，即 `LLMAgentQueryDifficulty_prompt,LLMAgentQueryDifficulty_content` |
+| `"merge": true` | 全部写入 `<输出目录>/all_results.jsonl`（依赖默认的 `"bad": true`；若显式设 `"bad": false` 则不写文件） |
+
+**缺失情况与使用边界**
+
+`messages` 为空数组时 `content` 是字符串 `"[]"`，不算为空，仍会调用模型。另外四点会影响判定：
+
+- 辅助 `content` 只有 role 和 content，不含 `tool_calls` 和工具定义。prompt Step 0 里 `tools=0` 这一条件没有直接证据，只能靠会话内容间接判断；工具调用的参数也看不到。
+- 语言：ms_swift 下辅助 `prompt` 为空，`language_hint_for()` 默认不产生任何语言指令；`reason` 和其他自由文本字段（`time_audit`、`demands[].summary` 等）都跟随 prompt 示例，通常是中文，英文会话也是如此。需要英文 `reason` 时，可在 `fields` 里把 `language_sample` 映射到一段能代表会话语言的**字符串**源字段（不能映射数组型的 `messages`；`language_hint_for()` 只取其前 500 个字符，因此若映射 `LLMAgentQueryDifficulty_content` 而轨迹以较长英文 `system` 消息开头，也可能影响判断，且会改变输出中的字段组合键名）；它只约束 `reason` 字段。
+- 多需求会话的标注结果较长，输出可能被 `max_tokens` 截断，截断按执行失败处理。建议为该指标调大 `max_tokens` 和 `request_timeout`。
+- 可运行示例见 [query_difficulty.py](../../examples/agent/query_difficulty.py)。
+
 ## 四、配置与运行
 
 每节的 **fields 配置** 放入该指标自己的 `evaluator` 配置块，
@@ -1578,6 +1698,7 @@ python examples/agent/empty_assistant_turn.py C:/path/to/traces.jsonl
 
 指标组合配置见 [ms-swift.py](../../examples/agent/ms-swift.py)，其中包含直接读取 `messages`
 的 reasoning 稀疏特征规则；无需模型服务的独立示例见 [reasoning_sparsity.py](../../examples/agent/reasoning_sparsity.py)。
+查询难度打标的可运行示例（含让标签落盘的保存配置）见 [query_difficulty.py](../../examples/agent/query_difficulty.py)。
 修改输入路径，并为选中的 LLM 指标填写模型配置后运行：
 
 ```bash

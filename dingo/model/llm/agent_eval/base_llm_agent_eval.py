@@ -212,6 +212,32 @@ class BaseLLMAgentEval(BaseOpenAI):
         raise ConvertJsonError(f"Failed to parse agent eval JSON: {cleaned[:500]}")
 
     @classmethod
+    def _read_score(cls, data: dict, response: str) -> float:
+        """Return the judge's score as a float, or raise ConvertJsonError.
+
+        Coercing an unusable score into a number grades the agent on something
+        the judge never said: NaN passed the old clamp as 1.0, 85 clamped to a
+        pass, and a missing or non-numeric score became an issue at 0.0.
+        """
+        raw = data.get("score", data.get("overall_score"))
+        if raw is None or isinstance(raw, bool):
+            raise ConvertJsonError(f"{cls.__name__} response has no usable score: {response[:500]}")
+        try:
+            score = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            raise ConvertJsonError(f"{cls.__name__} score is not a number: {response[:500]}")
+        return score
+
+    @classmethod
+    def _validated_score(cls, data: dict, response: str) -> float:
+        """The judge's score, which must lie in the 0-10 range the prompts ask for."""
+        score = cls._read_score(data, response)
+        # Written so NaN fails too: every comparison with NaN is False.
+        if not 0.0 <= score <= 10.0:
+            raise ConvertJsonError(f"{cls.__name__} score {score} is outside 0-10: {response[:500]}")
+        return score
+
+    @classmethod
     def process_response(cls, response: str) -> EvalDetail:
         """Standardized response processing for agent evaluators.
 
@@ -242,13 +268,8 @@ class BaseLLMAgentEval(BaseOpenAI):
             result.reason = [reason_text] if reason_text else None
             return result
 
-        raw_score = data.get("score", data.get("overall_score", 0))
-        try:
-            raw_score = float(raw_score)
-        except (TypeError, ValueError):
-            raw_score = 0.0
-
-        normalized_score = max(0.0, min(1.0, raw_score / 10.0))
+        raw_score = cls._validated_score(data, response)
+        normalized_score = raw_score / 10.0
         threshold = cls._get_threshold()
 
         reason_text = data.get("reason", "")

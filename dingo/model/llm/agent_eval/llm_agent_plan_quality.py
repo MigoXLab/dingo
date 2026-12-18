@@ -99,13 +99,13 @@ Evaluate the plan quality and return the JSON evaluation.{lang_hint}"""
         fallback in ``BaseOpenAI.eval`` are reused instead of duplicated.
         """
         data = cls._parse_json_response(response)
-        raw_score = data.get("score", 0)
-        try:
-            raw_score = float(raw_score)
-        except (TypeError, ValueError):
-            raw_score = 0.0
-
-        if raw_score < 0:
+        # Only the documented sentinel means "no plan". Any other score, other
+        # negatives included, gets the shared 0-10 validation in the base class.
+        is_sentinel = (
+            data.get("not_applicable") is not True
+            and cls._read_score(data, response) == -1.0
+        )
+        if is_sentinel:
             log.info(f"{cls.__name__}: model reports no planning content, marking N/A")
             # TODO(计划②): 用 manifest window.plan 硬确认"确实无计划"，而非只采信模型 -1
             result = EvalDetail(metric=cls.__name__)

@@ -24,6 +24,10 @@ class SummaryModel(BaseModel):
     num_good: int = 0
     num_bad: int = 0
     total: int = 0
+    # Records where every evaluation came back not applicable (applicable=False)
+    # and none found an issue, e.g. a judge call that failed or a rule that does
+    # not apply to the record. They stay in num_good and total, but not in score.
+    num_not_applicable: int = 0
     type_count: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     type_ratio: Dict[str, Dict[str, float]] = Field(default_factory=dict)
     label_stats: Dict[str, List[LabelStat]] = Field(default_factory=dict)
@@ -34,6 +38,19 @@ class SummaryModel(BaseModel):
     token_usage_stats: Dict[str, Dict[str, Dict[str, Any]]] = Field(default_factory=dict)
     statistics: Dict[str, Dict[str, Dict[str, int]]] = Field(default_factory=dict)
     input_args: Dict[str, Any] = Field(default_factory=dict)
+
+    def calculate_score(self) -> float:
+        """Share of applicable records with no issue, as a percentage.
+
+        Not-applicable records are counted in num_good but carry no verdict, so
+        they are left out of both sides of the ratio. With no applicable record
+        the score is 0.0, the same value an empty run reports.
+        """
+        applicable_total = self.total - self.num_not_applicable
+        if applicable_total <= 0:
+            return 0.0
+        applicable_good = self.num_good - self.num_not_applicable
+        return round(applicable_good / applicable_total * 100, 2)
 
     @staticmethod
     def expand_label_paths(label: str) -> List[str]:
@@ -252,6 +269,7 @@ class SummaryModel(BaseModel):
             'num_good': self.num_good,
             'num_bad': self.num_bad,
             'total': self.total,
+            'num_not_applicable': self.num_not_applicable,
             'type_count': sorted_type_count,
             'type_ratio': sorted_type_ratio,
             'label_stats': sorted_label_stats,

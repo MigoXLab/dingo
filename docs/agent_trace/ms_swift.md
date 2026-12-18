@@ -920,8 +920,9 @@ converter 只为 `evaluator[].evals` 中选中的指标生成辅助字段，并�
 
 summary 中的标签占比表示稀疏轨迹占全部输入轨迹的比例，不是全部 assistant 消息的空值占比；
 单条轨迹的空值占比在各自的 `reason` 中。
-现有 LocalExecutor 的 `num_good` 仍包含未被其他规则命中的 N/A 记录，标签占比的分母仍为
-全部输入记录；设置数量下限不会自动改变这些汇总口径。区分 N/A 时读取 `applicable`。
+LocalExecutor 和 SparkExecutor 的 `num_good` 仍包含未被其他规则命中的 N/A 记录，标签占比的分母仍为
+全部输入记录。这类记录另计入 summary 的 `num_not_applicable`，并从 `score` 的分子和分母中剔除；
+没有任何适用记录时 `score` 为 0。区分单条 N/A 时读取 `applicable`。
 
 ```bash
 python examples/agent/reasoning_sparsity.py
@@ -932,7 +933,8 @@ python examples/agent/reasoning_sparsity.py C:/path/to/traces.jsonl --min-assist
 独立示例默认读取[完整标准化样本](../../test/data/agent/reasoning_sparsity.jsonl)，
 预期得到 2 条记录、1 条稀疏特征命中，summary 中 `num_bad=1`、`num_good=1`。完整配置见本节开头。
 对随附样本设置 `--min-assistant-messages 2` 时，两条单轮轨迹均为 N/A，summary 中
-`num_bad=0`、`num_good=2`；逐条结果保留 `applicable=false`，不代表通过了稀疏判定。
+`num_bad=0`、`num_good=2`、`num_not_applicable=2`，`score` 为 0；逐条结果保留 `applicable=false`，
+不代表通过了稀疏判定。
 
 <a id="empty-assistant-turn"></a>
 
@@ -1087,8 +1089,8 @@ python examples/agent/empty_assistant_turn.py C:/path/to/traces.jsonl
 [完整标准化样本](../../test/data/agent/empty_assistant_turn.jsonl)。两条样本预期得到
 1 条命中、1 条未命中，`num_bad=1`、`num_good=1`，命中文案统计到 3 条空回合。
 示例开启 `result_save.bad=true, good=true, all_labels=true, merge=true`，
-以保留命中、未命中和 N/A 详情。当前 LocalExecutor 的 `num_good` 也可能包含 N/A，需读取
-逐条结果的 `applicable` 区分。本规则不自动删除或补写消息。
+以保留命中、未命中和 N/A 详情。当前 LocalExecutor 的 `num_good` 也可能包含 N/A（另计入
+`num_not_applicable`，不计入 `score`），需读取逐条结果的 `applicable` 区分。本规则不自动删除或补写消息。
 
 ## 三、LLM 指标
 

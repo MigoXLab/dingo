@@ -112,7 +112,8 @@ Main files:
 - `total`: number of evaluated retrieved results.
 - `num_good`: result count with no error labels.
 - `num_bad`: result count with at least one error label.
-- `score`: `num_good / total * 100`.
+- `num_not_applicable`: result count where no evaluation applied, for example because the judge call failed. These stay in `num_good` and `total`.
+- `score`: `(num_good - num_not_applicable) / (total - num_not_applicable) * 100`, or 0 when no result applied.
 - `metrics_score.search_result.stats.LLMSearchResultEffectiveness`: result-level effectiveness score distribution.
 - `type_ratio.search_result`: label ratios. One result can have multiple error labels, so error ratios can sum to more than the bad ratio.
 

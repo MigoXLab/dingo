@@ -218,6 +218,9 @@ class SparkExecutor(ExecProto):
 
             num_bad = self.bad_info_list.count()
             num_good = total - num_bad
+            num_not_applicable = data_info_list.filter(
+                lambda x: x.get("_not_applicable", False)
+            ).count()
             # Create summary
             self.summary = SummaryModel(
                 task_id=self.input_args.task_id or str(uuid.uuid1()),
@@ -226,12 +229,13 @@ class SparkExecutor(ExecProto):
                 input_path=self.input_args.input_path if not self.spark_rdd else "",
                 output_path="",
                 create_time=create_time,
-                score=round((total - num_bad) / total * 100, 2) if total > 0 else 0,
                 num_good=num_good,
                 num_bad=num_bad,
                 total=total,
+                num_not_applicable=num_not_applicable,
                 input_args=self.input_args.to_dict(),
             )
+            self.summary.score = self.summary.calculate_score()
             # Generate detailed summary
             self.summary = self.summarize(self.summary)
             return self.summary
@@ -266,6 +270,8 @@ class SparkExecutor(ExecProto):
 
                 if r_i.eval_status:
                     result_info.eval_status = True
+                result_info.applicable_count += r_i.applicable_count
+                result_info.not_applicable_count += r_i.not_applicable_count
                 # Merge eval_details: Dict[str, List[EvalDetail]]
                 for k, v in r_i.eval_details.items():
                     if k not in result_info.eval_details:
@@ -287,6 +293,7 @@ class SparkExecutor(ExecProto):
             ]
             for field_key, eval_detail_list in result_info.statistics_details.items()
         }
+        result['_not_applicable'] = result_info.not_applicable
         return result
 
     def evaluate_item(self, eval_fields: dict, eval_type: str, map_data: dict, eval_list: list) -> ResultInfo:
@@ -314,6 +321,8 @@ class SparkExecutor(ExecProto):
             # If any EvalDetail's status is True, result_info.eval_status is True
             if tmp.status:
                 result_info.eval_status = True
+
+        result_info.count_applicability(eval_detail_list)
 
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'

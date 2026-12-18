@@ -726,7 +726,7 @@ After evaluation, Dingo generates:
 2. **Detailed Reports**: Specific issues for each rule violation
 
 Report Description:
-1. **score**: `num_good` / `total`
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`). `num_not_applicable` counts records where no evaluation applied, for example because the LLM judge call failed. They stay in `num_good` and `total` but are left out of the score, which is 0 when no record applied.
 2. **type_ratio**: The count of type / total, such as: `QUALITY_BAD_COMPLETENESS` / `total`
 
 Example summary:
@@ -742,6 +742,7 @@ Example summary:
     "num_good": 1,
     "num_bad": 1,
     "total": 2,
+    "num_not_applicable": 0,
     "type_ratio": {
         "content": {
             "QUALITY_BAD_COMPLETENESS.RuleColonEnd": 0.5,

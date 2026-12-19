@@ -36,6 +36,9 @@ def parse_args():
         help="Output result as JSON to stdout (for agent/automation consumption)",
     )
 
+    calibration_parser = subparsers.add_parser("calibrate-judge", help="Compare saved judge decisions with human labels")
+    calibration_parser.add_argument("-i", "--input", required=True, help="Path to the labeled JSONL panel")
+
     # --- dingo info ---
     info_parser = subparsers.add_parser("info", help="List available evaluators and rule groups")
     info_parser.add_argument(
@@ -502,6 +505,21 @@ def cmd_serve(args):
         mcp.run(transport="stdio")
 
 
+def cmd_calibrate_judge(args):
+    from dingo.io.output.judge_calibration import summarize_judge_calibration
+
+    try:
+        with open(args.input, encoding="utf-8") as panel:
+            report = summarize_judge_calibration(panel)
+    except OSError as error:
+        print(f"Cannot read calibration panel: {error}", file=sys.stderr)
+        sys.exit(EXIT_IO_ERROR)
+    except ValueError as error:
+        print(f"Invalid calibration panel: {error}", file=sys.stderr)
+        sys.exit(EXIT_CONFIG_ERROR)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
 def main():
     args, parser = parse_args()
 
@@ -518,6 +536,8 @@ def main():
         cmd_eval(args)
     elif args.command == "eval-retrieval":
         cmd_eval_retrieval(args)
+    elif args.command == "calibrate-judge":
+        cmd_calibrate_judge(args)
     elif args.command == "info":
         cmd_info(args)
     elif args.command == "serve":

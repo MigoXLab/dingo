@@ -660,6 +660,12 @@ result = executor.execute()
 
 **Best For**: Production pipelines, distributed processing, datasets > 1M rows
 
+
+### Review saved judge decisions
+
+Use `dingo calibrate-judge --input panel.jsonl` to compare saved decisions with independently reviewed human labels. The report shows agreement, directional errors, and coverage by criterion without calling a model. See the [judge calibration guide](docs/judge_calibration.md) for the input format and denominators.
+
+
 ### Retrieval Benchmark Executor
 
 Evaluate search APIs against MTEB standard retrieval benchmarks (SciFact, SCIDOCS, etc.) with metrics like NDCG, Recall, and MRR.

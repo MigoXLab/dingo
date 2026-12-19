@@ -172,12 +172,12 @@ class LocalExecutor(ExecProto):
                         self.summary.num_bad += 1
                     else:
                         self.summary.num_good += 1
+                        if result_info.not_applicable:
+                            self.summary.num_not_applicable += 1
                     self.summary.total += 1
                     # Keep score updated during execution so get_summary()
                     # remains meaningful even if the task stops early.
-                    self.summary.score = round(
-                        self.summary.num_good / self.summary.total * 100, 2
-                    )
+                    self.summary.score = self.summary.calculate_score()
 
                     self.write_single_data(
                         self.summary.output_path, self.input_args, result_info
@@ -242,6 +242,8 @@ class LocalExecutor(ExecProto):
             if tmp.status:
                 result_info.eval_status = True
 
+        result_info.count_applicability(eval_detail_list)
+
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
         usage_detail_list = [mr for mr in eval_detail_list if mr.usage is not None]
@@ -277,6 +279,8 @@ class LocalExecutor(ExecProto):
 
         if existing_item:
             existing_item.eval_status = existing_item.eval_status or new_item.eval_status
+            existing_item.applicable_count += new_item.applicable_count
+            existing_item.not_applicable_count += new_item.not_applicable_count
 
             # 合并 eval_details 字典（第一层是字段名，第二层是List[EvalDetail]）
             for key, value in new_item.eval_details.items():
@@ -310,7 +314,7 @@ class LocalExecutor(ExecProto):
         if new_summary.total == 0:
             new_summary.calculate_label_stats_ratios()
             return new_summary
-        new_summary.score = round(new_summary.num_good / new_summary.total * 100, 2)
+        new_summary.score = new_summary.calculate_score()
         if refresh_type_ratio:
             new_summary = self.refresh_type_ratio(new_summary)
         new_summary.calculate_label_stats_ratios()

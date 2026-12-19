@@ -24,6 +24,27 @@ class ResultInfo(BaseModel):
         exclude=True,
     )
     derived_fields: Set[str] = Field(default_factory=set, exclude=True)
+    # How many evaluations of this record were applicable / not applicable.
+    # Counted before result_save filters eval_details, so the summary can tell
+    # a record no evaluator could judge apart from one that passed.
+    applicable_count: int = Field(default=0, exclude=True)
+    not_applicable_count: int = Field(default=0, exclude=True)
+
+    def count_applicability(self, eval_details: List[EvalDetail]) -> None:
+        for eval_detail in eval_details:
+            if eval_detail.applicable:
+                self.applicable_count += 1
+            else:
+                self.not_applicable_count += 1
+
+    @property
+    def not_applicable(self) -> bool:
+        """True when no evaluation found an issue and none was applicable."""
+        return (
+            not self.eval_status
+            and self.applicable_count == 0
+            and self.not_applicable_count > 0
+        )
 
     def without_derived_fields(self) -> "ResultInfo":
         """Return an output copy without converter-generated top-level raw fields."""

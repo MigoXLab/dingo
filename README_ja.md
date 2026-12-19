@@ -718,7 +718,7 @@ print(result)
 2. **詳細レポート**: 各ルール違反の具体的な問題
 
 レポートの説明：
-1. **score**: `num_good` / `total`
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` は、どの評価も適用されなかったレコード（例：LLM ジャッジの呼び出し失敗）の数です。これらは `num_good` と `total` には含まれますが、score からは除外されます。適用されたレコードがない場合、score は 0 です。
 2. **type_ratio**: タイプの数 / 総数, 例: `QUALITY_BAD_COMPLETENESS` / `total`
 
 サマリー例：
@@ -734,6 +734,7 @@ print(result)
     "num_good": 1,
     "num_bad": 1,
     "total": 2,
+    "num_not_applicable": 0,
     "type_ratio": {
         "content": {
             "QUALITY_BAD_COMPLETENESS.RuleColonEnd": 0.5,

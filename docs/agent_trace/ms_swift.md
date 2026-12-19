@@ -1613,11 +1613,11 @@ assistant 的 `reasoning_content` 和 `tool_calls` 不进入辅助 `content`。�
 
 | 模型返回的 `annotation.label` | `label` | `verdict` | `applicable` | `score` |
 |---|---|---|---|---|
-| `hard` | `AGENT_QUERY_DIFFICULTY.HARD` | `pass` | `true` | `weighted_score / 21.5` |
-| `not_hard` | `AGENT_QUERY_DIFFICULTY.NOT_HARD` | `pass` | `true` | `weighted_score / 21.5` |
+| `hard` | `AGENT_QUERY_DIFFICULTY.HARD` | `pass` | `true` | `(3.0×E + 2.0×T_num + 1.5×R) / 21.5` |
+| `not_hard` | `AGENT_QUERY_DIFFICULTY.NOT_HARD` | `pass` | `true` | `(3.0×E + 2.0×T_num + 1.5×R) / 21.5` |
 | `undeterminable` | `AGENT_QUERY_DIFFICULTY.UNDETERMINABLE` | `n/a` | `false` | `null` |
 
-- `score` 只作难度读数，不参与判定；`threshold` 对本指标不生效。`21.5` 是三轴全部取满时的 `weighted_score`（`3.0×3 + 2.0×4 + 1.5×3`），结果保留 4 位小数并截到 0~1。`weighted_score` 缺失或不是数字时，用 `E`、`T_num`、`R` 按同一公式重算；三轴也不完整或越界时 `score` 为 `null`。
+- `score` 只作难度读数，不参与判定；`threshold` 对本指标不生效。`21.5` 是三轴全部取满时的 `weighted_score`（`3.0×3 + 2.0×4 + 1.5×3`），结果保留 4 位小数并截到 0~1。三轴都在范围内时分数由三轴按公式算出，不采用判官写的 `weighted_score`；两者不一致时记一条 warning 日志，判官原值仍在 `reason[1]` 里。三轴缺失、不是数字或越界时退回 `weighted_score`；它也拿不到时 `score` 为 `null`。
 - `undeterminable` 记 N/A：`undeterminable_reason` 为 `no_request` 时 `not_applicable_kind="structural"`、`not_applicable_code="no_request"`；其他原因记为 `declined`，`not_applicable_code="undeterminable"`。
 - `label` 不在三个枚举值内、响应里没有 `annotation` 对象或 JSON 无法解析时，按执行失败处理（`REVIEW_EXECUTION_ERROR.*`），不计入质量问题。
 - `content` 抽取失败或为空串时不调用模型，直接返回 `LLMAgentQueryDifficulty.ContentNull` 并记为 issue，这条记录进入 bad 计数。它表示指标根本没有运行（多半是 `fields` 映射或源数据的问题），不是难度标签。

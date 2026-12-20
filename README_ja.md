@@ -664,6 +664,10 @@ executor = Executor.exec_map["spark"](input_args, spark_session=spark, spark_rdd
 result = executor.execute()
 ```
 
+### 保存済みの判定のレビュー
+
+`dingo calibrate-judge --input panel.jsonl` を使うと、保存済みの判定を独立してレビューされた人手ラベルと比較できます。レポートは評価項目ごとに一致率、方向別の誤り、カバレッジを示し、モデルは呼び出しません。入力形式と分母については[判定キャリブレーションガイド](docs/judge_calibration.md)を参照してください。
+
 ### 検索ベンチマーク評価
 
 検索 API を MTEB 標準検索ベンチマーク（SciFact、SCIDOCS など）で評価し、NDCG、Recall、MRR などの指標を算出します。

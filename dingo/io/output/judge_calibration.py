@@ -26,6 +26,7 @@ def summarize_judge_calibration(lines: Iterable[str]) -> dict:
         human, judge = row.get("human"), row.get("judge")
         if not isinstance(case, str) or not case.strip() or not isinstance(criterion, str) or not criterion.strip():
             raise ValueError(f"Line {line_number}: case_id and criterion must be nonempty strings")
+        case, criterion = case.strip(), criterion.strip()
         if human not in HUMAN_LABELS or (judge is not None and judge not in JUDGE_LABELS):
             raise ValueError(f"Line {line_number}: invalid human or judge decision")
         key = (criterion, case)
@@ -55,11 +56,13 @@ def _summary(counts: Counter) -> dict:
     scored = agreed + false_passes + false_fails
     scored_human_fail = counts["fail", "fail"] + false_passes
     scored_human_pass = counts["pass", "pass"] + false_fails
+    planned = sum(counts.values())
     return {
-        "planned": sum(counts.values()),
+        "planned": planned,
         "human_pass": sum(counts["pass", label] for label in JUDGE_LABELS),
         "human_fail": sum(counts["fail", label] for label in JUDGE_LABELS),
         "scored": scored,
+        "coverage_rate": scored / planned,
         "abstained": counts["pass", "abstain"] + counts["fail", "abstain"],
         "errors": counts["pass", "error"] + counts["fail", "error"],
         "missing": counts["pass", "missing"] + counts["fail", "missing"],

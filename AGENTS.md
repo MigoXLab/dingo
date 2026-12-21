@@ -297,6 +297,9 @@ dingo eval-retrieval --tasks SciFact LitSearch --max-queries 50 --max-workers 4 
 dingo eval-retrieval --backend agentic --tasks cjk_evalset_v1 \
   --api-url https://api.sciverse.space --api-token <token> --limit 100
 
+# Compare saved judge decisions with human labels (JSON report on stdout)
+dingo calibrate-judge --input panel.jsonl
+
 # List available evaluators, groups
 dingo info                                # Show all (rules, LLM, groups)
 dingo info --rules                        # Rule evaluators only

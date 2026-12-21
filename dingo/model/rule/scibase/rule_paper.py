@@ -548,7 +548,7 @@ def check_access_xinghe_repository_processed_path(
     status = access_xinghe_repository_process_status
     processed = status == "1" or (type(status) is int and status == 1)
     if processed and not access_xinghe_repository_processed_path.strip():
-        return BaseFieldValidation._fail("required", "value is required when process_status=1")
+        return BaseFieldValidation._fail("required", "value is required when access_xinghe_repository_process_status=1")
     return BaseFieldValidation._ok()
 
 

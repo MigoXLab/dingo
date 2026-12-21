@@ -8,7 +8,6 @@
 
 下表列出标签后缀，实际结果统一添加字段名前缀，例如 `access_oa_status.oa_status_mismatch`。
 
-论文实体字段和数据类型参照 [飞书字段表](https://aicarrier.feishu.cn/wiki/DJZxw9kc7iVHYpkUmWacZyV9n2f?table=tblhbBwCuanqaF0M&view=vewDWa13ft)。
 
 `missing_field` 由 [BaseFieldValidation.eval()](../../dingo/model/rule/scibase/base_field_validation.py) 在调用字段检查函数前检查；检查可能一次报告多个标签。没有检出错误时返回 `QUALITY_GOOD`。
 

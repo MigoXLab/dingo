@@ -1218,7 +1218,7 @@ def check_language(language: Any) -> ValidationResult:
     return _ok()
 
 
-def check_author(author: Any) -> ValidationResult:
+def check_author(author: Any, *, strip_orcid: bool = True) -> ValidationResult:
     if author is None:
         return _fail("null", "value is null")
     if not isinstance(author, list):
@@ -1265,10 +1265,10 @@ def check_author(author: Any) -> ValidationResult:
                 error_labels.append("invalid_separator")
                 reasons.append(f"item[{idx}].name contains separator noise")
 
-        orcid_trim = orcid.strip()
+        orcid_value = orcid.strip() if strip_orcid else orcid
         if (
-            orcid_trim != ""
-            and not _valid_orcid(orcid_trim)
+            orcid_value != ""
+            and not _valid_orcid(orcid_value)
             and "invalid_orcid" not in error_labels
         ):
             error_labels.append("invalid_orcid")
@@ -1698,7 +1698,7 @@ def check_access_xinghe_repository_sha256(
         if not has_fulltext:
             return _ok()
         if access_xinghe_repository_sha256 == "":
-            return _fail("required", "value is required when has_fulltext=true")
+            return _fail("required", "value is required when access_xinghe_repository_has_fulltext=true")
         return _ok()
     if not (
         isinstance(access_xinghe_repository_sha256, list)
@@ -1708,7 +1708,7 @@ def check_access_xinghe_repository_sha256(
     if not has_fulltext:
         return _ok()
     if len(access_xinghe_repository_sha256) == 0:
-        return _fail("required", "value is required when has_fulltext=true")
+        return _fail("required", "value is required when access_xinghe_repository_has_fulltext=true")
     return _ok()
 
 
@@ -1722,7 +1722,7 @@ def check_access_xinghe_repository_origin_path(
     if not access_xinghe_repository_has_fulltext:
         return _ok()
     if access_xinghe_repository_origin_path.strip() == "":
-        return _fail("required", "value is required when has_fulltext=true")
+        return _fail("required", "value is required when access_xinghe_repository_has_fulltext=true")
     return _ok()
 
 
@@ -1733,7 +1733,7 @@ def check_access_xinghe_repository_model_name(
         return _fail("wrong_type", "value must be a string")
     if access_xinghe_repository_model_name == "":
         if access_xinghe_repository_process_status in (1, "1"):
-            return _fail("required", "value is required when process_status=1")
+            return _fail("required", "value is required when access_xinghe_repository_process_status=1")
         return _ok()
     if access_xinghe_repository_model_name not in XINGHE_REPOSITORY_MODEL_NAME_VALUES:
         return _fail("unsupported_value", f"unsupported model name '{access_xinghe_repository_model_name}'")
@@ -1749,7 +1749,7 @@ def check_access_xinghe_repository_model_version(
         return _fail("wrong_type", "value must be a string")
     if access_xinghe_repository_model_version == "":
         if access_xinghe_repository_process_status in (1, "1"):
-            return _fail("required", "value is required when process_status=1")
+            return _fail("required", "value is required when access_xinghe_repository_process_status=1")
         if (
             isinstance(access_xinghe_repository_model_name, str)
             and access_xinghe_repository_model_name in XINGHE_REPOSITORY_MODEL_NAME_VALUES

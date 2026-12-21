@@ -156,7 +156,17 @@ This document provides comprehensive information about all quality metrics used 
 
 | Type | Metric | Description | Paper Source | Evaluation Results | Examples |
 |------|--------|-------------|--------------|-------------------|----------|
-| `QUALITY_BAD_EFFECTIVENESS` | RuleMetadataSimilarity, RuleQuanliangFieldValidation, RuleAuthorFieldValidation, RulePaperFieldValidation, RulePatentFieldValidation, RuleSourceFieldValidation | 检查元数据字段与基准数据的相似度匹配，阈值默认为0.6; Validate Quanliang metadata fields and report invalid fields; Validate OpenAlex author f... | Internal Implementation | N/A | N/A |
+| `QUALITY_BAD_EFFECTIVENESS` | RuleMetadataSimilarity, RuleQuanliangFieldValidation, RuleAuthorFieldValidation, RulePaperFieldValidation, RuleEbookFieldValidation, RulePatentFieldValidation, RuleSourceFieldValidation | 检查元数据字段与基准数据的相似度匹配，阈值默认为0.6; Validate Quanliang metadata fields and report invalid fields; Validate OpenAlex author f... | Internal Implementation | N/A | N/A |
+
+`RuleEbookFieldValidation` 默认检查图书实体表中的 42 个 Metadata 和 Fulltext 字段。单独质检 Metadata、Fulltext 或部分字段时，在评估器的 `config.key_list` 中列出要检查的字段。每个选中的字段都应出现在输入记录中，并使用表中规定的空值表示（`""`、`[]` 或 `null`）。问题标签采用 `字段名.错误类型`。 [图书实体表](https://aicarrier.feishu.cn/wiki/DJZxw9kc7iVHYpkUmWacZyV9n2f?table=tblUrWAAFUlTYud6&view=vew4lasLzr)
+
+图书记录的 `metadata_type` 取 `ebook`。依赖其他字段的检查会从同一条输入记录取值。例如，检查 `metadata_quality_tag` 时应同时提供 `title`、`author` 和 `abstract`。检查全文的条件必填字段时，应同时提供 `access_xinghe_repository_has_fulltext` 或 `access_xinghe_repository_process_status`。
+
+[图书字段标签说明](scibase/rule_ebook_labels.md)列出每个字段的错误标签和触发条件。
+
+```json
+{"name": "RuleEbookFieldValidation", "config": {"key_list": ["metadata_type", "isbns", "isbn13", "title"]}}
+```
 
 ### Rule-Based Quality Metrics
 

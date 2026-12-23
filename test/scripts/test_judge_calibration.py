@@ -2,8 +2,23 @@ import json
 
 import pytest
 
-from dingo.io.output.judge_calibration import summarize_judge_calibration
+from dingo.config import InputArgs
+from dingo.exec import LocalExecutor
+from dingo.io import ResultInfo
+from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.judge_calibration import summarize_dingo_results, summarize_judge_calibration
+from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
+from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.run.cli import main
+
+JUDGE = "LLMAgentPlanQuality"
+
+# One evaluator reaches every kind of outcome, depending on what the judge replies.
+PASS = json.dumps({"score": 9, "reason": "r"})
+FAIL = json.dumps({"score": 2, "reason": "r"})
+DECLINED = json.dumps({"not_applicable": True, "reason": "r"})
+STRUCTURAL = json.dumps({"score": -1, "reason": "r"})
+UNPARSEABLE = "not json"
 
 
 def test_calibration_cli_reports_directional_errors_and_coverage(tmp_path, monkeypatch, capsys):
@@ -56,3 +71,209 @@ def test_calibration_strips_criterion_and_case_id_before_grouping():
     assert report["disagreements"] == [
         {"case_id": "invoice-01", "criterion": "amount_grounded", "human": "fail", "judge": "pass"}
     ]
+
+
+@pytest.fixture
+def run_dingo(tmp_path, monkeypatch):
+    """Run the real LocalExecutor with a stub judge and return the lines of all_results.jsonl.
+
+    Each record is ``(case_id, human, judge reply)``; the reply is looked up by case ID.
+    """
+    monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
+    monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
+    original_config = LLMAgentPlanQuality.dynamic_config.model_copy(deep=True)
+
+    def run(records, name="run", evaluator=None, **result_save):
+        replies = {f"trace {case_id} end": reply for case_id, _, reply in records}
+
+        def send_messages(cls, messages):
+            return next(reply for marker, reply in replies.items() if marker in messages[-1]["content"])
+
+        monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(send_messages))
+        source = tmp_path / f"{name}.jsonl"
+        source.write_text("\n".join(
+            json.dumps({
+                "case_id": case_id, "human": human, "prompt": "task",
+                "content": f"trace {case_id} end", "title": "Ends with a colon:",
+            })
+            for case_id, human, _ in records
+        ), encoding="utf-8")
+        LocalExecutor(InputArgs(
+            input_path=str(source),
+            output_path=str(tmp_path / name),
+            dataset={"source": "local", "format": "jsonl"},
+            executor={"max_workers": 1, "result_save": {"merge": True, **result_save}},
+            evaluator=evaluator or [_judge()],
+        )).execute()
+        return (tmp_path / name / "all_results.jsonl").read_text(encoding="utf-8").splitlines()
+
+    yield run
+    LLMAgentPlanQuality.dynamic_config = original_config
+
+
+def _judge(*more):
+    config = {"model": "m", "key": "k", "api_url": "http://judge.invalid"}
+    return {"fields": {"prompt": "prompt", "content": "content"}, "evals": [{"name": JUDGE, "config": config}, *more]}
+
+
+@pytest.mark.parametrize("raw", [True, False])
+def test_cli_calibrates_the_file_dingo_writes(run_dingo, tmp_path, monkeypatch, capsys, raw):
+    run_dingo([
+        ("A", "pass", PASS),
+        ("B", "pass", FAIL),
+        ("C", "fail", PASS),
+        ("D", "fail", FAIL),
+        ("E", "fail", UNPARSEABLE),
+        ("F", "fail", DECLINED),
+        ("G", "pass", STRUCTURAL),
+        ("H", "pass", PASS),
+    ], raw=raw)
+    monkeypatch.setattr("sys.argv", [
+        "dingo", "calibrate-judge", "--input", str(tmp_path / "run" / "all_results.jsonl"), "--human-field", "human",
+    ])
+    main()
+
+    # By hand: A, B, C, D and H are scored; A, D and H agree. E, F and G have status false
+    # but no judgement. Reading status alone gives 8 scored and 3 false passes out of 4.
+    assert json.loads(capsys.readouterr().out) == {
+        "criteria": {
+            JUDGE: {
+                "planned": 8, "human_pass": 4, "human_fail": 4, "scored": 5, "coverage_rate": 5 / 8,
+                "abstained": 2, "errors": 1, "missing": 0, "agreed": 3, "agreement_rate": 3 / 5,
+                "false_passes": 1, "scored_human_fail": 2, "false_pass_rate": 1 / 2,
+                "false_fails": 1, "scored_human_pass": 3, "false_fail_rate": 1 / 3,
+            }
+        },
+        "disagreements": [
+            {"case_id": "B", "criterion": JUDGE, "human": "pass", "judge": "fail"},
+            {"case_id": "C", "criterion": JUDGE, "human": "fail", "judge": "pass"},
+        ],
+    }
+
+
+@pytest.mark.parametrize("raw", [True, False])
+def test_unparseable_judge_reply_is_an_error_and_not_a_pass(run_dingo, raw):
+    lines = run_dingo([("A", "fail", UNPARSEABLE)], raw=raw)
+    row = json.loads(lines[0])
+    saved = (row["dingo_result"] if raw else row)["eval_details"]["prompt,content"][0]
+    assert saved["status"] is False  # what makes a status-only reading a false pass
+
+    result = summarize_dingo_results(lines, "human")["criteria"][JUDGE]
+    assert (result["errors"], result["scored"], result["false_passes"]) == (1, 0, 0)
+    assert result["false_pass_rate"] is None
+
+
+def test_metric_on_two_fields_becomes_two_criteria(run_dingo):
+    colon = {"name": "RuleColonEnd"}
+    lines = run_dingo(
+        [("A", "pass", PASS), ("B", "fail", FAIL)],
+        evaluator=[_judge(colon), {"fields": {"content": "title"}, "evals": [colon]}],
+    )
+    criteria = summarize_dingo_results(lines, "human")["criteria"]
+    assert list(criteria) == [JUDGE, "RuleColonEnd[prompt,content]", "RuleColonEnd[title]"]
+    # The content never ends with a colon, the title always does.
+    assert (criteria["RuleColonEnd[prompt,content]"]["false_passes"], criteria["RuleColonEnd[prompt,content]"]["false_fails"]) == (1, 0)
+    assert (criteria["RuleColonEnd[title]"]["false_passes"], criteria["RuleColonEnd[title]"]["false_fails"]) == (0, 1)
+
+
+def test_metric_absent_from_some_records_is_missing_there(run_dingo):
+    # Two runs in one file; the second did not run the judge.
+    lines = run_dingo([("A", "pass", PASS)], name="first", evaluator=[_judge({"name": "RuleColonEnd"})])
+    without_judge = {"fields": {"prompt": "prompt", "content": "content"}, "evals": [{"name": "RuleColonEnd"}]}
+    lines += run_dingo([("B", "fail", PASS)], name="second", evaluator=[without_judge])
+    criteria = summarize_dingo_results(lines, "human")["criteria"]
+    assert (criteria[JUDGE]["planned"], criteria[JUDGE]["scored"], criteria[JUDGE]["missing"]) == (2, 1, 1)
+    assert (criteria["RuleColonEnd"]["planned"], criteria["RuleColonEnd"]["missing"]) == (2, 0)
+
+
+def test_metric_run_twice_on_the_same_field_is_rejected(run_dingo):
+    lines = run_dingo([("A", "pass", PASS)], evaluator=[_judge(), _judge()])
+    with pytest.raises(ValueError, match=rf"Line 1: metric '{JUDGE}' has more than one result .*'prompt,content'"):
+        summarize_dingo_results(lines, "human")
+
+
+def test_errors_name_the_line_and_the_missing_field(run_dingo):
+    records = [("A", "pass", PASS), ("B", "pass", PASS)]
+    for raw in (True, False):
+        lines = run_dingo(records, name=f"raw_{raw}", raw=raw)
+        for human_field, case_id_field, missing in [("label", "case_id", "label"), ("human", "id", "id")]:
+            with pytest.raises(ValueError, match=f"Line 1: missing field '{missing}'"):
+                summarize_dingo_results(lines, human_field, case_id_field)
+
+    without_result = run_dingo(records, name="field_list", field_list=["case_id", "human"])
+    with pytest.raises(ValueError, match="Line 1: missing field 'dingo_result'"):
+        summarize_dingo_results(without_result, "human")
+
+    unlabelled = run_dingo([("A", "pass", PASS), ("B", None, PASS)], name="unlabelled")
+    with pytest.raises(ValueError, match="Line 2: missing field 'human'"):
+        summarize_dingo_results(unlabelled, "human")
+
+    other_label = run_dingo([("A", "pass", PASS), ("B", "good", PASS)], name="other_label")
+    with pytest.raises(ValueError, match="Line 2: field 'human' must be"):
+        summarize_dingo_results(other_label, "human")
+
+
+def test_cli_takes_the_case_id_from_the_named_field(run_dingo, tmp_path, monkeypatch, capsys):
+    run_dingo([("A", "fail", PASS)])
+    monkeypatch.setattr("sys.argv", [
+        "dingo", "calibrate-judge", "--input", str(tmp_path / "run" / "all_results.jsonl"),
+        "--human-field", "human", "--case-id-field", "content",
+    ])
+    main()
+    assert json.loads(capsys.readouterr().out)["disagreements"][0]["case_id"] == "trace A end"
+
+
+def test_integer_case_ids_are_read_as_text(run_dingo):
+    report = summarize_dingo_results(run_dingo([(7, "fail", PASS)]), "human")
+    assert report["disagreements"] == [{"case_id": "7", "criterion": JUDGE, "human": "fail", "judge": "pass"}]
+    with pytest.raises(ValueError, match="Line 2: duplicate"):
+        summarize_dingo_results(run_dingo([(7, "fail", PASS), ("7", "fail", PASS)], name="same"), "human")
+
+
+# Shapes other evaluators save, written with the project's own serializer.
+@pytest.mark.parametrize("detail, counted_as", [
+    # LLMSearchResultEffectiveness and the code pipelines set status on a failed evaluation
+    ({"status": True, "applicable": False, "not_applicable_kind": "execution_error"}, "errors"),
+    ({"verdict": "pass", "applicable": False, "not_applicable_kind": "execution_error"}, "errors"),
+    # the repository pipeline keeps applicable true when a candidate review crashed
+    ({"verdict": "pass", "label": ["REVIEW_EXECUTION_ERROR.CandidateReview"]}, "errors"),
+    ({"status": True, "verdict": "issue", "label": ["REVIEW_EXECUTION_ERROR.CandidateReview"]}, "false_fails"),
+    # not applicable, with no reason recorded
+    ({"applicable": False}, "abstained"),
+    ({"applicable": False, "label": ["REVIEW_EXECUTION_ERROR.Timeout"]}, "errors"),
+    # left for human review
+    ({"verdict": "warning"}, "abstained"),
+    ({}, "agreed"),
+])
+def test_saved_result_shapes_map_to_judge_labels(detail, counted_as):
+    row = ResultInfo(
+        raw_data={"case_id": "A", "human": "pass"}, eval_details={"content": [EvalDetail(metric="M", **detail)]},
+    ).to_dict()
+    result = summarize_dingo_results([json.dumps(row)], "human")["criteria"]["M"]
+    outcomes = ("agreed", "false_fails", "false_passes", "abstained", "errors", "missing")
+    assert {name: result[name] for name in outcomes if result[name]} == {counted_as: 1}
+
+
+@pytest.mark.parametrize("name", ["status", "applicable", "metric"])
+def test_result_without_a_deciding_field_is_rejected(name):
+    row = ResultInfo(raw_data={"case_id": "A", "human": "pass"}, eval_details={"content": [EvalDetail(metric="M")]}).to_dict()
+    del row["eval_details"]["content"][0][name]
+    with pytest.raises(ValueError, match=f"Line 1: missing field '{name}'"):
+        summarize_dingo_results([json.dumps(row)], "human")
+
+
+def test_cli_rejects_case_id_field_without_human_field(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["dingo", "calibrate-judge", "--input", "panel.jsonl", "--case-id-field", "id"])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 1
+    assert "--human-field" in capsys.readouterr().err
+
+
+def test_cli_without_human_field_still_rejects_dingo_results(run_dingo, tmp_path, monkeypatch, capsys):
+    run_dingo([("A", "pass", PASS)])
+    monkeypatch.setattr("sys.argv", ["dingo", "calibrate-judge", "--input", str(tmp_path / "run" / "all_results.jsonl")])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 1
+    assert "Line 1: case_id and criterion must be nonempty strings" in capsys.readouterr().err

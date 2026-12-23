@@ -666,7 +666,7 @@ result = executor.execute()
 
 ### 保存済みの判定のレビュー
 
-`dingo calibrate-judge --input panel.jsonl` を使うと、保存済みの判定を独立してレビューされた人手ラベルと比較できます。レポートは評価項目ごとに一致率、方向別の誤り、カバレッジを示し、モデルは呼び出しません。入力形式と分母については[判定キャリブレーションガイド](docs/judge_calibration.md)を参照してください。
+`dingo calibrate-judge --input panel.jsonl` を使うと、保存済みの判定を独立してレビューされた人手ラベルと比較できます。レポートは評価項目ごとに一致率、方向別の誤り、カバレッジを示し、モデルは呼び出しません。`--human-field <フィールド名>` を付けると、`result_save.merge: true` のときに Dingo が書き出す `all_results.jsonl` を直接読み込めます。入力形式と分母については[判定キャリブレーションガイド](docs/judge_calibration.md)を参照してください。
 
 ### 検索ベンチマーク評価
 

@@ -299,6 +299,7 @@ dingo eval-retrieval --backend agentic --tasks cjk_evalset_v1 \
 
 # Compare saved judge decisions with human labels (JSON report on stdout)
 dingo calibrate-judge --input panel.jsonl
+dingo calibrate-judge --input path/to/run/all_results.jsonl --human-field human --case-id-field case_id
 
 # List available evaluators, groups
 dingo info                                # Show all (rules, LLM, groups)

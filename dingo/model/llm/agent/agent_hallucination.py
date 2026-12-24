@@ -356,14 +356,17 @@ Return format:
 
             data = json.loads(response)
             # The prompt also allows a bare JSON array
-            claims = data.get('claims', []) if isinstance(data, dict) else data
+            claims = data.get('claims') if isinstance(data, dict) else data
 
-            # Validate claims
-            if not isinstance(claims, list):
-                raise ConvertJsonError(f"Claims extraction returned non-list: {response}")
+            # Validate claims. Only an explicit empty list means "no factual claims".
+            if not isinstance(claims, list) or not all(isinstance(c, str) for c in claims):
+                raise ConvertJsonError(f"Claims extraction returned no list of strings: {response}")
 
             # Filter out empty claims
-            claims = [c.strip() for c in claims if c and c.strip()]
+            texts = [c.strip() for c in claims if c.strip()]
+            if claims and not texts:
+                raise ConvertJsonError(f"Claims extraction returned only blank claims: {response}")
+            claims = texts
 
             return claims[:5]  # Limit to 5 claims to avoid excessive API calls
 

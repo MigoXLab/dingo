@@ -732,7 +732,7 @@ After evaluation, Dingo generates:
 2. **Detailed Reports**: Specific issues for each rule violation
 
 Report Description:
-1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`). `num_not_applicable` counts records where no evaluation applied, for example because the LLM judge call failed. They stay in `num_good` and `total` but are left out of the score, which is 0 when no record applied.
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`). `num_not_applicable` counts records where no evaluation applied, for example because the LLM judge call failed. They stay in `num_good` and `total` but are left out of the score, which is 0 when no record applied. `execution_errors` counts failed evaluations per field and evaluator, for example `{"content": {"LLMInstructionClarity": 2}}`. It also covers records that another evaluator judged, which `num_not_applicable` leaves out, and does not depend on `result_save`. The key is missing when nothing failed.
 2. **type_ratio**: The count of type / total, such as: `QUALITY_BAD_COMPLETENESS` / `total`
 
 Example summary:

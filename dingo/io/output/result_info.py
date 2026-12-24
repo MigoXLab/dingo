@@ -29,6 +29,8 @@ class ResultInfo(BaseModel):
     # a record no evaluator could judge apart from one that passed.
     applicable_count: int = Field(default=0, exclude=True)
     not_applicable_count: int = Field(default=0, exclude=True)
+    # Failed evaluations as {field_key: [metric, ...]}, also taken before the filter.
+    execution_errors: Dict[str, List[str]] = Field(default_factory=dict, exclude=True)
 
     def count_applicability(self, eval_details: List[EvalDetail]) -> None:
         for eval_detail in eval_details:
@@ -36,6 +38,18 @@ class ResultInfo(BaseModel):
                 self.applicable_count += 1
             else:
                 self.not_applicable_count += 1
+
+    def add_execution_errors(self, field_key: str, eval_details: List[EvalDetail]) -> None:
+        metrics = [
+            eval_detail.metric for eval_detail in eval_details
+            if eval_detail.not_applicable_kind == "execution_error"
+        ]
+        if metrics:
+            self.execution_errors.setdefault(field_key, []).extend(metrics)
+
+    def merge_execution_errors(self, other: "ResultInfo") -> None:
+        for field_key, metrics in other.execution_errors.items():
+            self.execution_errors.setdefault(field_key, []).extend(metrics)
 
     @property
     def not_applicable(self) -> bool:

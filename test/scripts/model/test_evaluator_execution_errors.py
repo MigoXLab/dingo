@@ -114,11 +114,29 @@ def test_fact_check_public(replies, queue, name):
 
 
 @pytest.mark.parametrize("evaluator, score_field", [(LLMTaskDifficulty, "difficulty_score"), (LLMInstructionClarity, "score")])
-@pytest.mark.parametrize("reply", ["not json", "[8]", '{"%s": "eight"}'])
+@pytest.mark.parametrize("reply", [
+    "not json", "[8]", "{}", '{"%s": "eight"}', '{"%s": null}', '{"%s": true}', '{"%s": [8]}',
+    '{"%s": NaN}', '{"%s": Infinity}', '{"%s": -0.1}', '{"%s": 10.1}',
+])
 def test_unusable_reply_in_instruction_quality(replies, evaluator, score_field, reply):
+    if reply.startswith("{") and evaluator is LLMTaskDifficulty:
+        reply = reply.replace("}", ', "difficulty_level": "Easy"}').replace("{, ", "{")
     calls = replies(reply.replace("%s", score_field))
     assert_execution_error(evaluator.eval(DATA), evaluator.__name__, "ConvertJsonError")
     assert len(calls) == 1  # an unusable reply is not asked for again, as before
+
+
+@pytest.mark.parametrize("level", [{}, {"difficulty_level": None}, {"difficulty_level": " "}, {"difficulty_level": 3}])
+def test_task_difficulty_without_a_level(replies, level):
+    replies(json.dumps({"difficulty_score": 5, **level}))
+    assert_execution_error(LLMTaskDifficulty.eval(DATA), "LLMTaskDifficulty", "ConvertJsonError")
+
+
+# NaN is never above the threshold, so it passed as NO_HALLUCINATION.
+def test_hhem_score_that_is_not_a_number(monkeypatch):
+    monkeypatch.setattr(RuleHallucinationHHEM, "load_model", classmethod(lambda cls: None))
+    monkeypatch.setattr(RuleHallucinationHHEM, "_support_prob", classmethod(lambda cls, context, claim: float("nan")))
+    assert_execution_error(RuleHallucinationHHEM.eval(WITH_CONTEXT), "RuleHallucinationHHEM", "ValueError")
 
 
 def test_hhem_inference_failure(monkeypatch):
@@ -159,6 +177,11 @@ def test_agent_fact_check_empty_output(monkeypatch):
     (TimeoutError("timed out"), "TimeoutError"),
     ("not json", "ConvertJsonError"),
     ('{"claims": "Paris"}', "ConvertJsonError"),
+    ("{}", "ConvertJsonError"),
+    ('{"claims": null}', "ConvertJsonError"),
+    ('{"claims": [null]}', "ConvertJsonError"),
+    ('{"claims": ["a", 1]}', "ConvertJsonError"),
+    ('{"claims": [" "]}', "ConvertJsonError"),
 ])
 def test_agent_hallucination_claim_extraction(replies, reply, name):
     replies(reply)
@@ -187,6 +210,12 @@ def test_article_fact_checker_claim_extraction_failure(monkeypatch):
     assert_execution_error(ArticleFactChecker.eval(DATA), "ArticleFactChecker", "AGENT_ERROR")
 
 
+@pytest.mark.parametrize("output", ["{}", "[]", "5", '{"article_type": "news"}'])
+def test_article_fact_checker_output_without_findings(output):
+    result = ArticleFactChecker.aggregate_results(DATA, [{"success": True, "output": output, "tool_calls": []}])
+    assert_execution_error(result, "ArticleFactChecker", "AGENT_ERROR")
+
+
 def test_article_fact_checker_overall_timeout(monkeypatch):
     async def slow(cls, *args):
         await asyncio.sleep(30)
@@ -205,9 +234,77 @@ def test_article_fact_checker_overall_timeout(monkeypatch):
     (["unsure"], True, "QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_FAILED"),
 ])
 def test_fact_check_public_verdicts(replies, verdicts, status, label):
-    replies(CLAIMS, json.dumps([{"claim": "c", "answer": answer} for answer in verdicts]))
+    replies(CLAIMS, json.dumps([{"claim": "Paris is in Italy.", "answer": answer} for answer in verdicts]))
     result = LLMFactCheckPublic.eval(DATA)
     assert (result.status, result.applicable, result.label) == (status, True, [label])
+
+
+def fact_check(replies, claims, *batches):
+    """Run the two stages; each batch is a list of (claim, answer) verdicts."""
+    replies(json.dumps(claims), *(
+        json.dumps([{"claim": claim, "answer": answer} for claim, answer in batch]) for batch in batches
+    ))
+    return LLMFactCheckPublic.eval(DATA)
+
+
+@pytest.mark.parametrize("verdicts", [
+    [("A is 1.", "true")],
+    [("A is 1.", "false")],  # incomplete, so not scored either
+    [("A is 1.", "true"), ("A is 1.", "true")],  # the same verdict twice
+    [("A is 1.", "true"), ("Z is 9.", "true"), ("Y is 8.", "true")],  # none of the others is B
+    [("Z is 9.", "true"), ("A is 1.", "true")],  # the unknown text is not where B would be
+    [("A, reworded", "true"), ("A, reworded", "true")],
+    [("A is 1.", "true"), ("A is 1.", "false"), ("B is 2.", "true")],  # contradicts itself
+    [("A is 1.", "true"), ("B is 2.", None)],
+    [("A is 1.", "true"), ("B is 2.", "maybe")],
+    [("A is 1.", "true"), ("", "true")],
+    [("A is 1.", "true"), (None, "true")],
+])
+def test_fact_check_public_needs_a_verdict_on_every_claim(replies, verdicts):
+    assert_execution_error(fact_check(replies, ["A is 1.", "B is 2."], verdicts), "LLMFactCheckPublic", "ValueError")
+
+
+@pytest.mark.parametrize("verdicts, true_count", [
+    ([("A is 1.", "true"), ("B is 2.", "true")], 2),
+    ([("B is 2.", "false"), ("A is 1.", "true")], 1),
+    ([("a is  1", "true"), ("“B is 2.”", "true")], 2),
+    ([("A is 1.", "true"), ("B equals 2.", "true")], 2),  # reworded, in its own place
+    ([("A is 1.", "true"), ("A is 1.", "true"), ("B is 2.", "false")], 1),
+    ([("A is 1.", "true"), ("B is 2.", "false"), ("C is 3.", "true")], 1),
+    ([("A is 1.", True), ("B is 2.", "False")], 1),
+])
+def test_fact_check_public_counts_each_claim_once(replies, verdicts, true_count):
+    result = fact_check(replies, ["A is 1.", "B is 2."], verdicts)
+    # By hand: 2 of 2 true is 100% and passes; 1 of 2 is 50%, below the threshold of 80%.
+    assert (result.applicable, result.status) == (True, true_count == 1)
+    assert result.reason[0].startswith(f"Found 2 claims: {true_count} true")
+
+
+def test_fact_check_public_ignores_case_spacing_and_quote_style(replies):
+    # With a third verdict in the reply, position cannot help: only the text can match.
+    result = fact_check(replies, ["It's 1.", "B is 2."], [("C is 3.", "true"), ("b IS  2", "false"), ("It’s 1", "true")])
+    assert result.reason == ["Found 2 claims: 1 true, 1 false, 0 unsure. Factual ratio: 50.00%"]
+
+
+def test_fact_check_public_with_a_claim_extracted_twice(replies):
+    # One verdict answers both, and the claim still counts as often as it was extracted:
+    # 2 of 3 are true, 66.67%.
+    result = fact_check(replies, ["A is 1.", "A is 1.", "B is 2."], [("A is 1.", "true"), ("B is 2.", "false")])
+    assert result.reason == ["Found 3 claims: 2 true, 1 false, 0 unsure. Factual ratio: 66.67%"]
+
+
+def test_fact_check_public_checks_each_batch(replies):
+    claims = [f"Claim {n}" for n in range(11)]  # batches of 10 and 1
+    first = [(claim, "true") for claim in claims[:10]]
+    assert fact_check(replies, claims, first, [(claims[10], "true")]).label == ["QUALITY_GOOD.FACTUALITY_CHECK_PASSED"]
+    # A verdict too many in one batch does not make up for the one missing in the other.
+    result = fact_check(replies, claims, first[:9], [(claims[10], "true"), ("Another", "true")])
+    assert_execution_error(result, "LLMFactCheckPublic", "ValueError")
+
+
+def test_fact_check_public_blank_claims(replies):
+    replies('[" "]')
+    assert_execution_error(LLMFactCheckPublic.eval(DATA), "LLMFactCheckPublic", "ValueError")
 
 
 def test_fact_check_public_without_claims_still_passes(replies):
@@ -220,7 +317,9 @@ def test_fact_check_public_without_claims_still_passes(replies):
     (LLMInstructionClarity, {"score": 8}, {}, (False, 8.0, "QUALITY_GOOD.INSTRUCTION_CLARITY_PASS")),
     (LLMInstructionClarity, {"score": 0}, {}, (True, 0.0, "QUALITY_BAD.INSTRUCTION_CLARITY_FAIL")),
     (LLMTaskDifficulty, {"difficulty_score": 5, "difficulty_level": "Medium"}, {}, (False, 5.0, "TASK_DIFFICULTY.MEDIUM")),
-    (LLMTaskDifficulty, {"difficulty_score": 2}, {"min_difficulty": 3}, (True, 2.0, "QUALITY_BAD.TASK_TOO_EASY")),
+    (LLMInstructionClarity, {"score": "10"}, {}, (False, 10.0, "QUALITY_GOOD.INSTRUCTION_CLARITY_PASS")),
+    (LLMTaskDifficulty, {"difficulty_score": 0, "difficulty_level": "Easy"}, {}, (False, 0.0, "TASK_DIFFICULTY.EASY")),
+    (LLMTaskDifficulty, {"difficulty_score": 2, "difficulty_level": "Easy"}, {"min_difficulty": 3}, (True, 2.0, "QUALITY_BAD.TASK_TOO_EASY")),
 ])
 def test_instruction_quality_verdicts(replies, monkeypatch, evaluator, reply, config, expected):
     monkeypatch.setattr(evaluator, "dynamic_config", EvaluatorLLMArgs(**CONFIG, **config))

@@ -28,6 +28,7 @@ support probability is aggregated by max.
 """
 
 import json
+import math
 from threading import Lock
 from typing import List
 
@@ -240,6 +241,9 @@ class RuleHallucinationHHEM(BaseRule):
 
             # Average hallucination score across all contexts
             avg_hallucination_score = sum(hallucination_scores) / len(hallucination_scores)
+            if not math.isfinite(avg_hallucination_score):
+                # NaN is never above the threshold, so it would pass as "no hallucination".
+                raise ValueError(f"MiniCheck returned no usable score: {avg_hallucination_score}")
 
             # Create result
             result = EvalDetail(metric=cls.__name__)

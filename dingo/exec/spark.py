@@ -144,6 +144,12 @@ class SparkExecutor(ExecProto):
                 for name, count in statistics.items():
                     metric_counts[name] = metric_counts.get(name, 0) + count
 
+        execution_errors = acc.setdefault('execution_errors', {})
+        for field_key, metrics in item.get('_execution_errors', {}).items():
+            metric_counts = execution_errors.setdefault(field_key, {})
+            for metric in metrics:
+                metric_counts[metric] = metric_counts.get(metric, 0) + 1
+
         return acc
 
     @staticmethod
@@ -183,6 +189,12 @@ class SparkExecutor(ExecProto):
                 metric_counts = target.setdefault(metric, {})
                 for name, count in statistics.items():
                     metric_counts[name] = metric_counts.get(name, 0) + count
+
+        target_execution_errors = acc1.setdefault('execution_errors', {})
+        for field_key, metrics_dict in acc2.get('execution_errors', {}).items():
+            metric_counts = target_execution_errors.setdefault(field_key, {})
+            for metric, count in metrics_dict.items():
+                metric_counts[metric] = metric_counts.get(metric, 0) + count
 
         return acc1
 
@@ -272,6 +284,7 @@ class SparkExecutor(ExecProto):
                     result_info.eval_status = True
                 result_info.applicable_count += r_i.applicable_count
                 result_info.not_applicable_count += r_i.not_applicable_count
+                result_info.merge_execution_errors(r_i)
                 # Merge eval_details: Dict[str, List[EvalDetail]]
                 for k, v in r_i.eval_details.items():
                     if k not in result_info.eval_details:
@@ -294,6 +307,7 @@ class SparkExecutor(ExecProto):
             for field_key, eval_detail_list in result_info.statistics_details.items()
         }
         result['_not_applicable'] = result_info.not_applicable
+        result['_execution_errors'] = result_info.execution_errors
         return result
 
     def evaluate_item(self, eval_fields: dict, eval_type: str, map_data: dict, eval_list: list) -> ResultInfo:
@@ -326,6 +340,7 @@ class SparkExecutor(ExecProto):
 
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
+        result_info.add_execution_errors(join_fields, eval_detail_list)
         statistics_detail_list = [
             item for item in eval_detail_list if item.statistics is not None
         ]
@@ -372,6 +387,7 @@ class SparkExecutor(ExecProto):
                     'label_path_counts': {},
                     'metric_scores': {},
                     'statistics': {},
+                    'execution_errors': {},
                 },  # 初始累加器
                 SparkExecutor._aggregate_eval_details,  # 聚合单个元素
                 SparkExecutor._merge_eval_details  # 合并累加器
@@ -380,11 +396,13 @@ class SparkExecutor(ExecProto):
             label_path_counts = aggregated_results['label_path_counts']
             metric_scores = aggregated_results['metric_scores']
             statistics = aggregated_results['statistics']
+            execution_errors = aggregated_results.get('execution_errors', {})
         else:
             type_ratio_counts = {}
             label_path_counts = {}
             metric_scores = {}
             statistics = {}
+            execution_errors = {}
 
         # 将计数转换为比例
         new_summary.type_ratio = {}
@@ -420,6 +438,10 @@ class SparkExecutor(ExecProto):
                     metric_name,
                     metric_statistics,
                 )
+
+        for field_key, metrics in execution_errors.items():
+            for metric_name, count in metrics.items():
+                new_summary.add_execution_error(field_key, metric_name, count)
 
         # 计算 metrics 的平均分等统计信息
         new_summary.calculate_metrics_score_averages()

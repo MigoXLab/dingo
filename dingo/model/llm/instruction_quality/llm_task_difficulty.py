@@ -17,6 +17,7 @@ from dingo.io.input import RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.instruction_quality.score import read_score
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -284,8 +285,11 @@ Output:
             parsed = json.loads(response)
 
             # 提取信息
-            difficulty_score = float(parsed.get("difficulty_score", 0))
-            difficulty_level = parsed.get("difficulty_level", "Unknown")
+            difficulty_score = read_score(parsed, "difficulty_score")
+            difficulty_level = parsed.get("difficulty_level")
+            if not isinstance(difficulty_level, str) or not difficulty_level.strip():
+                raise ConvertJsonError(f"no usable difficulty_level: {difficulty_level!r}")
+            difficulty_level = difficulty_level.strip()
             dimensions = parsed.get("dimensions", {})
             estimated_time = parsed.get("estimated_time", "Unknown")
             suitable_for = parsed.get("suitable_for", [])
@@ -295,10 +299,10 @@ Output:
             # 构建详细的 reason
             detailed_reason = f"任务难度评分: {difficulty_score}/10 ({difficulty_level})\n\n"
             detailed_reason += "维度得分:\n"
-            detailed_reason += f"  - 认知复杂度: {dimensions.get('cognitive_complexity', 0)}/3.0\n"
-            detailed_reason += f"  - 步骤复杂度: {dimensions.get('step_complexity', 0)}/3.0\n"
-            detailed_reason += f"  - 领域知识: {dimensions.get('domain_knowledge', 0)}/2.0\n"
-            detailed_reason += f"  - 约束密度: {dimensions.get('constraint_density', 0)}/2.0\n\n"
+            detailed_reason += f"  - 认知复杂度: {dimensions.get('cognitive_complexity', 'N/A')}/3.0\n"
+            detailed_reason += f"  - 步骤复杂度: {dimensions.get('step_complexity', 'N/A')}/3.0\n"
+            detailed_reason += f"  - 领域知识: {dimensions.get('domain_knowledge', 'N/A')}/2.0\n"
+            detailed_reason += f"  - 约束密度: {dimensions.get('constraint_density', 'N/A')}/2.0\n\n"
 
             detailed_reason += f"预计耗时: {estimated_time}\n\n"
 

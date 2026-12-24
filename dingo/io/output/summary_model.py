@@ -28,6 +28,9 @@ class SummaryModel(BaseModel):
     # and none found an issue, e.g. a judge call that failed or a rule that does
     # not apply to the record. They stay in num_good and total, but not in score.
     num_not_applicable: int = 0
+    # Failed evaluations as {field_key: {metric: count}}, whatever result_save keeps.
+    # A record that another evaluator judged is counted here but not in num_not_applicable.
+    execution_errors: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     type_count: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     type_ratio: Dict[str, Dict[str, float]] = Field(default_factory=dict)
     label_stats: Dict[str, List[LabelStat]] = Field(default_factory=dict)
@@ -182,6 +185,11 @@ class SummaryModel(BaseModel):
         for name, count in statistics.items():
             metric_counts[name] = metric_counts.get(name, 0) + count
 
+    def add_execution_error(self, field_key: str, metric_name: str, count: int = 1):
+        """Count evaluations of one evaluator that failed to run."""
+        metric_counts = self.execution_errors.setdefault(field_key, {})
+        metric_counts[metric_name] = metric_counts.get(metric_name, 0) + count
+
     def calculate_metrics_score_averages(self):
         """
         计算所有字段和指标分数的平均值、最小值、最大值、标准差
@@ -291,6 +299,12 @@ class SummaryModel(BaseModel):
 
         if self.statistics:
             result['statistics'] = self.statistics
+
+        if self.execution_errors:
+            result['execution_errors'] = {
+                field_key: dict(sorted(metric_counts.items()))
+                for field_key, metric_counts in sorted(self.execution_errors.items())
+            }
 
         result['input_args'] = self.input_args
 

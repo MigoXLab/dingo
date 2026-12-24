@@ -168,6 +168,10 @@ class LocalExecutor(ExecProto):
                                     eval_detail.statistics,
                                 )
 
+                    for field_key, metrics in result_info.execution_errors.items():
+                        for metric in metrics:
+                            self.summary.add_execution_error(field_key, metric)
+
                     if result_info.eval_status:
                         self.summary.num_bad += 1
                     else:
@@ -246,6 +250,7 @@ class LocalExecutor(ExecProto):
 
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
+        result_info.add_execution_errors(join_fields, eval_detail_list)
         usage_detail_list = [mr for mr in eval_detail_list if mr.usage is not None]
         if usage_detail_list:
             result_info.token_usage_details = {join_fields: usage_detail_list}
@@ -281,6 +286,7 @@ class LocalExecutor(ExecProto):
             existing_item.eval_status = existing_item.eval_status or new_item.eval_status
             existing_item.applicable_count += new_item.applicable_count
             existing_item.not_applicable_count += new_item.not_applicable_count
+            existing_item.merge_execution_errors(new_item)
 
             # 合并 eval_details 字典（第一层是字段名，第二层是List[EvalDetail]）
             for key, value in new_item.eval_details.items():

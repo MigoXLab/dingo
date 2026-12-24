@@ -1,3 +1,4 @@
+import unicodedata
 from dataclasses import dataclass
 from typing import Dict, List, Literal
 
@@ -6,6 +7,8 @@ from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base import LLMCallResult, llm_response_content
 from dingo.model.llm.base_openai import BaseOpenAI
+
+_QUOTES = str.maketrans("‘’“”", "''\"\"")
 
 
 @dataclass
@@ -220,8 +223,6 @@ appear to be making claims about the topic rather than the model's internal know
                 )
                 usage = cls._merge_token_usage(usage, batch_usage)
                 all_results.extend(results)
-            if not all_results:
-                raise ValueError(f"No verdict returned for {len(claims)} claims")
 
             # 3. 计算指标
             metrics = cls._calculate_metrics(all_results)
@@ -269,8 +270,11 @@ appear to be making claims about the topic rather than the model's internal know
         result = llm_response_content(response_result)
         try:
             claims = cls._parse_json_list(result)
+            texts = [c for c in claims if c.strip()]  # 过滤空声明
+            if claims and not texts:
+                raise ValueError("Only blank claims returned")
             usage = response_result.usage if isinstance(response_result, LLMCallResult) else None
-            return [c for c in claims if c.strip()], usage  # 过滤空声明
+            return texts, usage
         except Exception as e:
             raise ValueError(f"Failed to parse claims: {str(e)}")
 
@@ -300,9 +304,43 @@ appear to be making claims about the topic rather than the model's internal know
         result = llm_response_content(response_result)
         try:
             usage = response_result.usage if isinstance(response_result, LLMCallResult) else None
-            return cls._parse_check_results(result), usage
+            results = cls._parse_check_results(result)
         except Exception as e:
             raise ValueError(f"Failed to parse check results: {str(e)}")
+        return cls._match_verdicts(claims, results), usage
+
+    @staticmethod
+    def _claim_key(claim: str) -> str:
+        """Claim text without differences in case, spacing, quote style or final punctuation."""
+        text = unicodedata.normalize("NFKC", claim).casefold().translate(_QUOTES)
+        return " ".join(text.split()).strip(" .。\"'")
+
+    @classmethod
+    def _match_verdicts(cls, claims: List[str], results: List[FactCheckResult]) -> List[FactCheckResult]:
+        """Return one verdict per claim, in claim order, or raise ValueError.
+
+        The prompt asks for one object per claim that repeats the claim, so verdicts are
+        matched by text. A reworded claim is matched by its position, but only if the
+        reply has exactly one distinct verdict per claim. Other verdicts are ignored.
+        """
+        verdicts: Dict[str, FactCheckResult] = {}
+        for result in results:
+            earlier = verdicts.setdefault(cls._claim_key(result.claim), result)
+            if earlier.answer != result.answer:
+                raise ValueError(f"Conflicting verdicts for claim: {result.claim}")
+
+        keys = [cls._claim_key(claim) for claim in claims]
+        matched = [verdicts.get(key) for key in keys]
+        if len(results) == len(verdicts) == len(claims):
+            matched = [
+                found or (result if cls._claim_key(result.claim) not in keys else None)
+                for found, result in zip(matched, results)
+            ]
+
+        missing = [claim for claim, found in zip(claims, matched) if found is None]
+        if missing:
+            raise ValueError(f"No verdict for {len(missing)} of {len(claims)} claims: {missing}")
+        return matched
 
     @classmethod
     def _calculate_metrics(cls, results: List[FactCheckResult]) -> Dict:
@@ -383,9 +421,17 @@ appear to be making claims about the topic rather than the model's internal know
                     )
                     evidence_list.append(evidence)
 
+                claim = item.get("claim")
+                if not isinstance(claim, str) or not claim.strip():
+                    raise ValueError(f"Verdict without a claim: {item}")
+                # str() also accepts the JSON booleans true and false
+                answer = str(item.get("answer")).strip().lower()
+                if answer not in ("true", "false", "unsure"):
+                    raise ValueError(f"No usable answer for claim: {claim}")
+
                 results.append(FactCheckResult(
-                    claim=item.get("claim", ""),
-                    answer=item.get("answer", "unsure"),  # 默认为 unsure
+                    claim=claim,
+                    answer=answer,
                     reasoning=item.get("reasoning", ""),
                     supporting_evidence=evidence_list
                 ))

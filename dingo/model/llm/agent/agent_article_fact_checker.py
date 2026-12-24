@@ -1434,6 +1434,10 @@ Begin your systematic fact-checking process now.
                 f"Failed to parse agent output: {str(e)}\nOutput: {output[:300]}...",
                 type(e).__name__
             )
+        if not isinstance(verification_data, dict) or not (
+            "detailed_findings" in verification_data or "article_verification_summary" in verification_data
+        ):
+            return cls._create_error_result(f"Agent output has neither findings nor a summary: {output[:300]}")
 
         # --- Extract claims and build enriched verification records ---
         extracted_claims = cls._extract_claims_from_tool_calls(tool_calls)

@@ -37,7 +37,15 @@ def parse_args():
     )
 
     calibration_parser = subparsers.add_parser("calibrate-judge", help="Compare saved judge decisions with human labels")
-    calibration_parser.add_argument("-i", "--input", required=True, help="Path to the labeled JSONL panel")
+    calibration_parser.add_argument("-i", "--input", required=True, help="Path to the labeled JSONL panel, or to all_results.jsonl with --human-field")
+    calibration_parser.add_argument(
+        "--human-field", default=None,
+        help="Read --input as Dingo's all_results.jsonl and take the human pass/fail label from this input field",
+    )
+    calibration_parser.add_argument(
+        "--case-id-field", default=None,
+        help="Input field that holds the case ID, used with --human-field (default: case_id)",
+    )
 
     # --- dingo info ---
     info_parser = subparsers.add_parser("info", help="List available evaluators and rule groups")
@@ -506,11 +514,17 @@ def cmd_serve(args):
 
 
 def cmd_calibrate_judge(args):
-    from dingo.io.output.judge_calibration import summarize_judge_calibration
+    from dingo.io.output.judge_calibration import summarize_dingo_results, summarize_judge_calibration
 
+    if args.case_id_field is not None and args.human_field is None:
+        print("--case-id-field needs --human-field", file=sys.stderr)
+        sys.exit(EXIT_CONFIG_ERROR)
     try:
         with open(args.input, encoding="utf-8") as panel:
-            report = summarize_judge_calibration(panel)
+            if args.human_field is None:
+                report = summarize_judge_calibration(panel)
+            else:
+                report = summarize_dingo_results(panel, args.human_field, args.case_id_field or "case_id")
     except OSError as error:
         print(f"Cannot read calibration panel: {error}", file=sys.stderr)
         sys.exit(EXIT_IO_ERROR)

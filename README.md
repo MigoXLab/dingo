@@ -663,7 +663,7 @@ result = executor.execute()
 
 ### Review saved judge decisions
 
-Use `dingo calibrate-judge --input panel.jsonl` to compare saved decisions with independently reviewed human labels. The report shows agreement, directional errors, and coverage by criterion without calling a model. See the [judge calibration guide](docs/judge_calibration.md) for the input format and denominators.
+Use `dingo calibrate-judge --input panel.jsonl` to compare saved decisions with independently reviewed human labels. The report shows agreement, directional errors, and coverage by criterion without calling a model. Add `--human-field <field>` to read the `all_results.jsonl` that Dingo writes with `result_save.merge: true`. See the [judge calibration guide](docs/judge_calibration.md) for the input format and denominators.
 
 
 ### Retrieval Benchmark Executor

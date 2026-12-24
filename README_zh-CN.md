@@ -667,7 +667,7 @@ result = executor.execute()
 
 ### 复核已保存的评审决策
 
-使用 `dingo calibrate-judge --input panel.jsonl` 将已保存的评审决策与独立复核的人工标签进行对比。报告按评估项给出一致率、方向性错误和覆盖率，不调用任何模型。输入格式和分母说明见[评审校准指南](docs/judge_calibration.md)。
+使用 `dingo calibrate-judge --input panel.jsonl` 将已保存的评审决策与独立复核的人工标签进行对比。报告按评估项给出一致率、方向性错误和覆盖率，不调用任何模型。加上 `--human-field <字段名>` 可直接读取 Dingo 在 `result_save.merge: true` 时写出的 `all_results.jsonl`。输入格式和分母说明见[评审校准指南](docs/judge_calibration.md)。
 
 ### 检索平台评测
 

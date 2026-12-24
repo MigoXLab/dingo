@@ -1,6 +1,7 @@
 """Paper metadata validation with independently configurable field checks."""
 
 import json
+from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -624,9 +625,13 @@ def check_funding_information(funding_information: Any) -> ValidationResult:
 def check_fwci(fwci: Any) -> ValidationResult:
     if fwci is None:
         return BaseFieldValidation._ok()
-    if not isinstance(fwci, float):
-        return BaseFieldValidation._fail("wrong_type", "value must be a floating-point number")
-    if not isfinite(fwci) or fwci < 0:
+    if isinstance(fwci, Decimal):
+        finite = fwci.is_finite()
+    elif isinstance(fwci, float):
+        finite = isfinite(fwci)
+    else:
+        return BaseFieldValidation._fail("wrong_type", "value must be a floating-point or decimal number")
+    if not finite or fwci < 0:
         return BaseFieldValidation._fail("out_of_range", "FWCI must be finite and non-negative")
     return BaseFieldValidation._ok()
 

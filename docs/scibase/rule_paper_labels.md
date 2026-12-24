@@ -679,10 +679,12 @@
 
 字段定义见 [OpenAlex Works 属性](https://help.openalex.org/data/works/attributes/)。
 
+接受 Python `float`、`decimal.Decimal` 和 `null`。通过 PyMySQL 直接读取时，MySQL `FLOAT` 和 `DOUBLE` 对应 `float`，`DECIMAL` 对应 `decimal.Decimal`。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `fwci` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为浮点数或 `null`。 |
+| `wrong_type` | 字段类型错误 | 值须为 `float`、`Decimal` 或 `null`。 |
 | `out_of_range` | FWCI 超出范围 | FWCI 为负数、无穷大或 NaN。 |
 
 ## identifiers

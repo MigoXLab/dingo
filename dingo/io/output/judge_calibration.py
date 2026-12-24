@@ -19,7 +19,7 @@ LEGACY_EXECUTION_ERRORS = {
 
 def summarize_judge_calibration(lines: Iterable[str]) -> dict:
     """Read JSONL with one row per planned case and criterion."""
-    return _summarize_panel(_read_rows(lines))
+    return _summarize_panel(_read_panel(lines))
 
 
 def summarize_dingo_results(lines: Iterable[str], human_field: str, case_id_field: str = "case_id") -> dict:
@@ -27,7 +27,12 @@ def summarize_dingo_results(lines: Iterable[str], human_field: str, case_id_fiel
 
     ``human_field`` and ``case_id_field`` name fields of the evaluated input records.
     """
-    return _summarize_panel(_panel_from_dingo_results(lines, human_field, case_id_field))
+    report = _summarize_panel(_panel_from_dingo_results(lines, human_field, case_id_field))
+    names = _criterion_names(report["criteria"])
+    return {
+        "criteria": dict(sorted((names[criterion], summary) for criterion, summary in report["criteria"].items())),
+        "disagreements": [{**row, "criterion": names[row["criterion"]]} for row in report["disagreements"]],
+    }
 
 
 def _read_rows(lines: Iterable[str]) -> Iterator[tuple[int, dict]]:
@@ -43,15 +48,22 @@ def _read_rows(lines: Iterable[str]) -> Iterator[tuple[int, dict]]:
         yield line_number, row
 
 
-def _panel_from_dingo_results(lines: Iterable[str], human_field: str, case_id_field: str) -> Iterator[tuple[int, dict]]:
-    """Yield one panel row per record and criterion.
+def _read_panel(lines: Iterable[str]) -> Iterator[tuple[int, dict]]:
+    for line_number, row in _read_rows(lines):
+        case, criterion = row.get("case_id"), row.get("criterion")
+        if not isinstance(case, str) or not case.strip() or not isinstance(criterion, str) or not criterion.strip():
+            raise ValueError(f"Line {line_number}: case_id and criterion must be nonempty strings")
+        yield line_number, {**row, "case_id": case.strip(), "criterion": criterion.strip()}
 
-    The whole file is read first: a metric needs its field key in the criterion name
-    if any record ran it on a second field, and a metric that a record lacks is only
-    known from the other records.
+
+def _panel_from_dingo_results(lines: Iterable[str], human_field: str, case_id_field: str) -> Iterator[tuple[int, dict]]:
+    """Yield one panel row per record and criterion, which is a ``(metric, field_key)`` pair.
+
+    The whole file is read first: a metric that a record lacks is only known from the
+    other records.
     """
     records = []
-    field_keys_by_metric = {}
+    criteria = {}  # a dict keeps the order in which the file names them
     for line_number, row in _read_rows(lines):
         source, eval_details = _split_dingo_row(line_number, row)
         human = _input_field(line_number, source, human_field)
@@ -68,17 +80,40 @@ def _panel_from_dingo_results(lines: Iterable[str], human_field: str, case_id_fi
             if (metric, field_key) in decisions:
                 raise ValueError(f"Line {line_number}: metric '{metric}' has more than one result under eval_details['{field_key}']")
             decisions[metric, field_key] = decision
-            field_keys_by_metric.setdefault(metric, set()).add(field_key)
-        records.append((line_number, case, human, decisions))
+            criteria.setdefault(metric, set()).add(field_key)
+        records.append((line_number, case.strip(), human, decisions))
 
-    if records and not field_keys_by_metric:
+    if records and not criteria:
         raise ValueError("No evaluation results found in eval_details")
     for line_number, case, human, decisions in records:
-        for metric, field_keys in field_keys_by_metric.items():
+        for metric, field_keys in criteria.items():
             for field_key in sorted(field_keys):
-                criterion = metric if len(field_keys) == 1 else f"{metric}[{field_key}]"
-                judge = decisions.get((metric, field_key), "missing")
-                yield line_number, {"case_id": case, "criterion": criterion, "human": human, "judge": judge}
+                criterion = (metric, field_key)
+                yield line_number, {"case_id": case, "criterion": criterion, "human": human, "judge": decisions.get(criterion, "missing")}
+
+
+def _criterion_names(criteria: Iterable[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """Give every ``(metric, field_key)`` pair its own name in the report.
+
+    The name is the metric, or ``metric[field_key]`` if the metric ran on several fields.
+    Pairs that would share a name are all written as the JSON array of the pair, which no
+    other pair can produce. A metric can be named like such an array, so this repeats
+    until all names differ. Only the set of pairs matters, not the order of the rows.
+    """
+    criteria = set(criteria)
+    fields_per_metric = Counter(metric for metric, _ in criteria)
+    names = {
+        (metric, field_key): metric if fields_per_metric[metric] == 1 else f"{metric}[{field_key}]"
+        for metric, field_key in criteria
+    }
+    written_in_full = set()
+    while True:
+        uses = Counter(names.values())
+        colliding = {pair for pair, name in names.items() if uses[name] > 1} - written_in_full
+        if not colliding:
+            return names
+        names.update((pair, json.dumps(pair, ensure_ascii=False)) for pair in colliding)
+        written_in_full |= colliding
 
 
 def _split_dingo_row(line_number: int, row: dict) -> tuple[dict, dict]:
@@ -147,15 +182,13 @@ def _judge_decision(metric: str, detail: dict) -> str:
 
 
 def _summarize_panel(rows: Iterable[tuple[int, dict]]) -> dict:
+    """Count by criterion, which can be any hashable value."""
     counts_by_criterion = {}
     seen = set()
     disagreements = []
     for line_number, row in rows:
-        case, criterion = row.get("case_id"), row.get("criterion")
+        case, criterion = row["case_id"], row["criterion"]
         human, judge = row.get("human"), row.get("judge")
-        if not isinstance(case, str) or not case.strip() or not isinstance(criterion, str) or not criterion.strip():
-            raise ValueError(f"Line {line_number}: case_id and criterion must be nonempty strings")
-        case, criterion = case.strip(), criterion.strip()
         if human not in HUMAN_LABELS or (judge is not None and judge not in JUDGE_LABELS):
             raise ValueError(f"Line {line_number}: invalid human or judge decision")
         key = (criterion, case)

@@ -1,3 +1,4 @@
+import itertools
 import json
 
 import pytest
@@ -6,9 +7,10 @@ from dingo.config import InputArgs
 from dingo.exec import LocalExecutor
 from dingo.io import ResultInfo
 from dingo.io.output.eval_detail import EvalDetail
-from dingo.io.output.judge_calibration import summarize_dingo_results, summarize_judge_calibration
+from dingo.io.output.judge_calibration import _criterion_names, summarize_dingo_results, summarize_judge_calibration
 from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.llm_custom_metric import LLMCustomMetric
 from dingo.model.llm.rag.llm_rag_answer_relevancy import LLMRAGAnswerRelevancy
 from dingo.model.llm.rag.llm_rag_context_precision import LLMRAGContextPrecision
 from dingo.run.cli import main
@@ -301,7 +303,7 @@ def run_evaluators(tmp_path, monkeypatch):
     monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(timeout))
     monkeypatch.setattr(LLMRAGAnswerRelevancy, "_generate_multiple_questions_with_usage", classmethod(timeout))
     # The executor writes the config to the class; monkeypatch puts the original back.
-    for evaluator in (LLMRAGAnswerRelevancy, LLMRAGContextPrecision):
+    for evaluator in (LLMRAGAnswerRelevancy, LLMRAGContextPrecision, LLMCustomMetric):
         monkeypatch.setattr(evaluator, "dynamic_config", evaluator.dynamic_config.model_copy(deep=True))
 
     def run(records, evaluator, **result_save):
@@ -371,3 +373,99 @@ def test_failure_labels_in_files_saved_earlier(metric, label, counted_as, raw):
     )
     row = info.to_raw_dict() if raw else info.to_dict()
     assert _outcomes(summarize_dingo_results([json.dumps(row)], "human")["criteria"][metric]) == {counted_as: 1}
+
+
+@pytest.mark.parametrize("raw", [True, False])
+def test_custom_metric_named_like_a_metric_with_its_field(run_evaluators, monkeypatch, capsys, raw):
+    monkeypatch.setattr(LLMCustomMetric, "create_client", lambda self: setattr(self, "client", object()))
+    monkeypatch.setattr(LLMCustomMetric, "send_messages", lambda self, messages: json.dumps(
+        {"status": "wrong" in messages[-1]["content"], "label": ["L"], "score": 1, "reason": ["r"]}
+    ))
+    colon = {"name": "RuleColonEnd"}
+    custom = {"name": "LLMCustomMetric", "config": {**JUDGE_CONFIG, "custom_metric": {
+        "metric": "RuleColonEnd[title]", "criteria": ["{{content}}"], "input_fields": ["content"],
+    }}}
+    _, path = run_evaluators([
+        {"case_id": "A", "human": "pass", "title": "Colon:", "body": "text", "answer": "right"},
+        {"case_id": "B", "human": "fail", "title": "Colon:", "body": "text", "answer": "right"},
+        {"case_id": "C", "human": "fail", "title": "title", "body": "text", "answer": "wrong"},
+    ], [
+        {"fields": {"content": "title"}, "evals": [colon]},
+        {"fields": {"content": "body"}, "evals": [colon]},
+        {"fields": {"content": "answer"}, "evals": [custom]},
+    ], raw=raw)
+
+    # By hand, against pass, fail, fail:
+    #   rule on title    fail, fail, pass
+    #   rule on body     pass, pass, pass
+    #   custom metric    pass, pass, fail
+    report = _calibrate(path, monkeypatch, capsys)
+    assert {name: _outcomes(result) for name, result in report["criteria"].items()} == {
+        '["RuleColonEnd", "title"]': {"agreed": 1, "false_fails": 1, "false_passes": 1},
+        "RuleColonEnd[body]": {"agreed": 1, "false_passes": 2},
+        '["RuleColonEnd[title]", "answer"]': {"agreed": 2, "false_passes": 1},
+    }
+    assert sorted((row["case_id"], row["criterion"], row["judge"]) for row in report["disagreements"]) == [
+        ("A", '["RuleColonEnd", "title"]', "fail"),
+        ("B", "RuleColonEnd[body]", "pass"),
+        ("B", '["RuleColonEnd[title]", "answer"]', "pass"),
+        ("C", "RuleColonEnd[body]", "pass"),
+        ("C", '["RuleColonEnd", "title"]', "pass"),
+    ]
+
+
+def _row(case_id, *pairs):
+    return json.dumps({
+        "raw_data": {"case_id": case_id, "human": "pass"},
+        "eval_details": {field_key: [EvalDetail(metric=metric).model_dump()] for metric, field_key in pairs},
+    })
+
+
+def test_colliding_names_do_not_depend_on_row_order():
+    # Every record lacks some of the metrics, so each order meets them differently.
+    rows = [
+        _row("A", ("M", "a"), ("M[a]", "c")),
+        _row("B", ("M[a]", "c"), ("M", "b")),
+        _row("C", ("M", "b"), ("N", "a")),
+    ]
+    expected = {'["M", "a"]': 2, "M[b]": 1, '["M[a]", "c"]': 1, "N": 2}
+    for order in itertools.permutations(rows):
+        criteria = summarize_dingo_results(order, "human")["criteria"]
+        assert {name: result["missing"] for name, result in criteria.items()} == expected
+
+
+def test_same_case_twice_is_still_rejected_when_names_collide():
+    rows = [_row("A", ("M", "a"), ("M", "b"), ("M[a]", "c"))] * 2
+    with pytest.raises(ValueError, match="Line 2: duplicate"):
+        summarize_dingo_results(rows, "human")
+
+
+@pytest.mark.parametrize("names", [
+    # no collision: the names stay short
+    {("M", "a"): "M", ("N", "a"): "N"},
+    {("M", "a"): "M[a]", ("M", "b"): "M[b]", ("N[a]", "a"): "N[a]"},
+    # both sides already carry a field key: M[a + ][b] and M[a][ + b]
+    {
+        ("M[a]", "b"): '["M[a]", "b"]', ("M[a]", "c"): "M[a][c]",
+        ("M", "a][b"): '["M", "a][b"]', ("M", "d"): "M[d]",
+    },
+    # a metric named like the written-out form of a colliding pair is written out as well
+    {
+        ("M", "a"): '["M", "a"]', ("M", "b"): "M[b]", ("M[a]", "c"): '["M[a]", "c"]',
+        ('["M", "a"]', "x"): '["[\\"M\\", \\"a\\"]", "x"]',
+    },
+    {("\u6307\u6807", "a"): '["\u6307\u6807", "a"]', ("\u6307\u6807", "b"): "\u6307\u6807[b]", ("\u6307\u6807[a]", "c"): '["\u6307\u6807[a]", "c"]'},
+])
+def test_criterion_names(names):
+    assert _criterion_names(names) == names
+    assert _criterion_names(reversed(names)) == names
+
+
+def test_criterion_names_are_always_unique():
+    metrics = ["M", "M[a]", "M[a][b]", '["M", "a"]', '["M[a]", "b"]', '["M", "a"][b]']
+    pairs = list(itertools.product(metrics, ["a", "b", "a][b"]))
+    for size in (2, 3, 4):
+        for criteria in itertools.combinations(pairs, size):
+            names = _criterion_names(criteria)
+            assert set(names) == set(criteria)
+            assert len(set(names.values())) == size, criteria

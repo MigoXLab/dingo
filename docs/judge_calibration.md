@@ -39,7 +39,7 @@ dingo calibrate-judge --input path/to/run/all_results.jsonl --human-field human 
 
 `--case-id-field` defaults to `case_id`. The human label must be `pass` or `fail` in every record. A case ID can be a string or an integer. Every metric in the file is compared with the same label, so read only the criteria that the label is about.
 
-The criterion is the metric name. If the file has the same metric under more than one field key of `eval_details`, the key is added, as in `RuleColonEnd[title]`. The same metric twice under one field key (for example two judge models) is rejected, because the saved results do not tell the two apart.
+The criterion is the metric name. If the file has the same metric under more than one field key of `eval_details`, the key is added, as in `RuleColonEnd[title]`. If two of these names would be equal, for example because a custom metric is itself called `RuleColonEnd[title]`, both are written as a JSON pair of metric and field key: `["RuleColonEnd", "title"]` and `["RuleColonEnd[title]", "answer"]`. The names do not depend on the order of the rows. The same metric twice under one field key (for example two judge models) is rejected, because the saved results do not tell the two apart.
 
 The first matching row decides the judge label:
 
@@ -63,5 +63,5 @@ Limits:
 - `result_save.field_list` must keep the label, the case ID and the results (`dingo_result`, or `raw_data` and `eval_details`).
 - Results saved before Dingo had the `applicable` field are rejected, because a failed judge call cannot be told from a pass in them.
 - With `raw: true`, Dingo renames an input field called `dingo_id` or `dingo_result` (to `dingo_id_old_v1`, for example). Use another field for the case ID.
-- Some evaluators still save their own failure as an issue (`status: true` with `applicable: true`): `LLMFactCheckPublic`, `LLMTaskDifficulty`, `LLMInstructionClarity`, `RuleHallucinationHHEM` and the agent evaluators in `dingo/model/llm/agent`. Those count as `fail`. Metrics that only classify or tag a record never set `status`, so they count as `pass`; do not calibrate them.
+- Some evaluators still save their own failure as an issue (`status: true` with `applicable: true`), at least `LLMFactCheckPublic`, `LLMTaskDifficulty`, `LLMInstructionClarity`, `RuleHallucinationHHEM` and the agent evaluators in `dingo/model/llm/agent`. Those count as `fail`. Metrics that only classify or tag a record never set `status`, so they count as `pass`; do not calibrate them.
 - The per-label files written without `merge` leave out part of the results. The Spark executor writes no result files, and the retrieval executor writes a different report. None of these are supported.

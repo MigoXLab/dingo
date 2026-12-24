@@ -22,6 +22,7 @@ from dingo.model import Model
 from dingo.model.llm.agent.base_agent import BaseAgent
 from dingo.model.llm.base import llm_response_content
 from dingo.utils import log
+from dingo.utils.exception import ConvertJsonError
 
 
 @Model.llm_register("AgentHallucination")
@@ -219,11 +220,7 @@ Return format:
 
         except Exception as e:
             log.error(f"LLMHallucination delegation failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}DELEGATION_ERROR"]
-            result.reason = [f"Failed to delegate to LLMHallucination: {str(e)}"]
-            return result
+            return cls._execution_error(type(e).__name__, [f"Failed to delegate to LLMHallucination: {str(e)}"])
 
     @classmethod
     def _eval_with_web_search(cls, input_data: Data) -> EvalDetail:
@@ -266,14 +263,18 @@ Return format:
 
             if not synthesized_context:
                 log.warning(f"{cls.__name__}: Failed to gather web context")
-                result = EvalDetail(metric=cls.__name__)
-                result.status = True
-                result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}NO_WEB_CONTEXT"]
-                result.reason = [
+                reason = [
                     "⚠️ Unable to gather sufficient web context for verification",
                     f"📊 Attempted to verify {len(claims)} claims",
                     "💡 Evaluation Method: Agent-based (web search failed)"
                 ]
+                if any(not search_result.get('success') for search_result in search_results):
+                    return cls._execution_error("NO_WEB_CONTEXT", reason)
+                # Every search ran and found nothing, which says something about the claims.
+                result = EvalDetail(metric=cls.__name__)
+                result.status = True
+                result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}NO_WEB_CONTEXT"]
+                result.reason = reason
                 return result
 
             # Step 4: Create enriched data with synthesized context
@@ -312,14 +313,10 @@ Return format:
 
         except Exception as e:
             log.error(f"{cls.__name__} agent workflow failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-            result.reason = [
+            return cls._execution_error(type(e).__name__, [
                 f"❌ Agent workflow failed: {str(e)}",
                 "💡 Evaluation Method: Agent-based (error occurred)"
-            ]
-            return result
+            ])
 
     @classmethod
     def _extract_claims(cls, input_data: Data) -> List[str]:
@@ -331,6 +328,10 @@ Return format:
 
         Returns:
             List of factual claim strings
+
+        Raises:
+            Exception: If the LLM call fails or its reply cannot be parsed. An empty
+                list means that the text has no factual claims.
         """
         try:
             # Build claim extraction prompt
@@ -354,12 +355,12 @@ Return format:
             response = response.strip()
 
             data = json.loads(response)
-            claims = data.get('claims', [])
+            # The prompt also allows a bare JSON array
+            claims = data.get('claims', []) if isinstance(data, dict) else data
 
             # Validate claims
             if not isinstance(claims, list):
-                log.warning("Claims extraction returned non-list")
-                return []
+                raise ConvertJsonError(f"Claims extraction returned non-list: {response}")
 
             # Filter out empty claims
             claims = [c.strip() for c in claims if c and c.strip()]
@@ -367,12 +368,7 @@ Return format:
             return claims[:5]  # Limit to 5 claims to avoid excessive API calls
 
         except json.JSONDecodeError as e:
-            log.error(f"Failed to parse claims JSON: {e}")
-            log.debug(f"Response was: {response}")
-            return []
-        except Exception as e:
-            log.error(f"Claim extraction failed: {e}")
-            return []
+            raise ConvertJsonError(f"Convert to JSON format failed: {response}") from e
 
     @classmethod
     def _search_claims(cls, claims: List[str]) -> List[Dict[str, Any]]:

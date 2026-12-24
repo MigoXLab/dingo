@@ -33,7 +33,7 @@ from typing import List
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.io.input import Data, RequiredField
-from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.rule.base import BaseRule
 from dingo.utils import log
@@ -316,11 +316,11 @@ class RuleHallucinationHHEM(BaseRule):
         except Exception as e:
             # Handle model inference errors
             result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            # result.type = cls.metric_type
-            # result.name = "MINICHECK_ERROR"
-            # result.reason = [f"MiniCheck model inference failed: {str(e)}"]
-            result.label = [f"{cls.metric_type}.MINICHECK_ERROR"]
+            # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+            result.status = False
+            result.applicable = False
+            result.not_applicable_kind = "execution_error"
+            result.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{e.__class__.__name__}"]
             result.reason = [f"MiniCheck model inference failed: {str(e)}"]
             return result
 

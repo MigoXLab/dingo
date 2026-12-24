@@ -325,7 +325,8 @@ class TestAggregateResults:
 
         result = AgentFactCheck.aggregate_results(data, [])
 
-        assert result.status is True  # Error status
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert "AGENT_ERROR" in result.label[0]
         assert "No results" in result.reason[0]
 
@@ -339,7 +340,8 @@ class TestAggregateResults:
 
         result = AgentFactCheck.aggregate_results(data, [agent_result])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert "AGENT_ERROR" in result.label[0]
         assert "timeout" in result.reason[0].lower()
 
@@ -355,7 +357,8 @@ class TestAggregateResults:
 
         result = AgentFactCheck.aggregate_results(data, [agent_result])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert "AGENT_ERROR" in result.label[0]
         assert "empty output" in result.reason[0].lower()
 
@@ -411,8 +414,9 @@ class TestAggregateResults:
         ):
             result = AgentFactCheck.aggregate_results(data, [agent_result])
 
-        assert result.status is True  # Error status
-        assert "AGENT_ERROR" in result.label[0]
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ValueError"]
         assert "Failed to parse" in result.reason[0]
 
 

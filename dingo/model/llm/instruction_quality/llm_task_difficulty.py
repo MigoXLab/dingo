@@ -18,6 +18,7 @@ from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.utils import log
+from dingo.utils.exception import ConvertJsonError
 
 
 @Model.llm_register("LLMTaskDifficulty")
@@ -338,16 +339,9 @@ Output:
                     result.label = ["QUALITY_BAD.TASK_TOO_HARD"]
 
         except json.JSONDecodeError as e:
-            log.error(f"Failed to parse JSON response: {e}")
-            result.status = True
-            result.score = 0
-            result.label = ["QUALITY_BAD.TASK_DIFFICULTY_ERROR"]
-            result.reason = [f"评估失败: JSON 解析错误 - {str(e)}"]
+            # BaseOpenAI.eval saves this as an execution error, not as a quality issue.
+            raise ConvertJsonError(f"评估失败: JSON 解析错误 - {str(e)}") from e
         except Exception as e:
-            log.error(f"Error processing response: {e}")
-            result.status = True
-            result.score = 0
-            result.label = ["QUALITY_BAD.TASK_DIFFICULTY_ERROR"]
-            result.reason = [f"评估失败: {str(e)}"]
+            raise ConvertJsonError(f"评估失败: {str(e)}") from e
 
         return result

@@ -1375,10 +1375,7 @@ Begin your systematic fact-checking process now.
                 limit_match = re.search(r'recursion limit of (\d+)', error_msg.lower())
                 limit = int(limit_match.group(1)) if limit_match else 25
 
-                result = EvalDetail(metric=cls.__name__)
-                result.status = True  # True indicates an issue/error
-                result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_RECURSION_LIMIT"]
-                result.reason = [
+                return cls._execution_error("AGENT_RECURSION_LIMIT", [
                     "Article Fact-Checking Failed: Recursion Limit Exceeded",
                     "=" * 70,
                     f"Agent reached maximum iteration limit ({limit} iterations).",
@@ -1391,15 +1388,11 @@ Begin your systematic fact-checking process now.
                     "  3. Use a shorter article or split into sections",
                     "",
                     "See detailed execution trace in ERROR logs above."
-                ]
-                return result
+                ])
 
             # For other timeout errors, create custom EvalDetail
             elif "timed out" in error_msg.lower() or "timeout" in error_msg.lower():
-                result = EvalDetail(metric=cls.__name__)
-                result.status = True
-                result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_TIMEOUT"]
-                result.reason = [
+                return cls._execution_error("AGENT_TIMEOUT", [
                     "Article Fact-Checking Failed: Request Timeout",
                     "=" * 70,
                     "Request timed out during fact-checking.",
@@ -1416,11 +1409,10 @@ Begin your systematic fact-checking process now.
                     "  4. Check API response time and network connection",
                     "",
                     "See detailed execution trace in ERROR logs above (if available)."
-                ]
-                return result
+                ])
 
             # For other errors, use default error template
-            return cls._create_error_result(error_msg)
+            return cls._create_error_result(error_msg, agent_result.get('error_type', 'AGENT_ERROR'))
 
         # Extract agent output
         output = agent_result.get('output', '')
@@ -1439,7 +1431,8 @@ Begin your systematic fact-checking process now.
             verification_data = cls._parse_verification_output(output)
         except Exception as e:
             return cls._create_error_result(
-                f"Failed to parse agent output: {str(e)}\nOutput: {output[:300]}..."
+                f"Failed to parse agent output: {str(e)}\nOutput: {output[:300]}...",
+                type(e).__name__
             )
 
         # --- Extract claims and build enriched verification records ---
@@ -1804,20 +1797,18 @@ Begin your systematic fact-checking process now.
         return result
 
     @classmethod
-    def _create_error_result(cls, error_message: str) -> EvalDetail:
+    def _create_error_result(cls, error_message: str, error_name: str = "AGENT_ERROR") -> EvalDetail:
         """
         Create error result for agent failures.
 
         Args:
             error_message: Description of the error
+            error_name: Exception class name, if there is one
 
         Returns:
-            EvalDetail with error status
+            EvalDetail marked as an execution error
         """
-        result = EvalDetail(metric=cls.__name__)
-        result.status = True  # True indicates an issue/error
-        result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-        result.reason = [
+        return cls._execution_error(error_name, [
             "Article Fact-Checking Failed",
             "=" * 70,
             f"Error: {error_message}",
@@ -1833,8 +1824,7 @@ Begin your systematic fact-checking process now.
             "2. Verify article content is valid and non-empty",
             "3. Check tool configurations (claims_extractor, arxiv_search, tavily_search)",
             "4. Review agent logs for detailed error messages"
-        ]
-        return result
+        ])
 
     @classmethod
     def _create_overall_timeout_result(cls, elapsed: float, timeout: float) -> EvalDetail:
@@ -1846,14 +1836,11 @@ Begin your systematic fact-checking process now.
             timeout: Configured timeout limit in seconds
 
         Returns:
-            EvalDetail with timeout error status
+            EvalDetail marked as an execution error
         """
         minutes, seconds = divmod(int(timeout), 60)
         limit_str = f"{minutes}m{seconds}s" if minutes else f"{int(timeout)}s"
-        result = EvalDetail(metric=cls.__name__)
-        result.status = True
-        result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_OVERALL_TIMEOUT"]
-        result.reason = [
+        return cls._execution_error("AGENT_OVERALL_TIMEOUT", [
             "Article Fact-Checking Failed: Overall Timeout Exceeded",
             "=" * 70,
             f"Execution exceeded the {int(timeout)}s ({limit_str}) wall-clock limit.",
@@ -1865,8 +1852,7 @@ Begin your systematic fact-checking process now.
             "  3. Use a faster model (e.g., gpt-4o-mini instead of gpt-4o)",
             "  4. Reduce max_concurrent_claims to lower API rate-limit pressure",
             "  5. Split long articles into shorter sections",
-        ]
-        return result
+        ])
 
     @classmethod
     def plan_execution(cls, input_data: Data) -> List[Dict[str, Any]]:

@@ -220,6 +220,8 @@ appear to be making claims about the topic rather than the model's internal know
                 )
                 usage = cls._merge_token_usage(usage, batch_usage)
                 all_results.extend(results)
+            if not all_results:
+                raise ValueError(f"No verdict returned for {len(claims)} claims")
 
             # 3. 计算指标
             metrics = cls._calculate_metrics(all_results)
@@ -240,8 +242,11 @@ appear to be making claims about the topic rather than the model's internal know
 
         except Exception as e:
             result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = ["QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_ERROR"]
+            # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+            result.status = False
+            result.applicable = False
+            result.not_applicable_kind = "execution_error"
+            result.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{e.__class__.__name__}"]
             result.reason = [f"Evaluation failed: {str(e)}"]
             return result
 

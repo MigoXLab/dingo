@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 import numpy as np
 
 from dingo.io.input import Data, RequiredField
-from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base import LLMCallResult, llm_response_content
 from dingo.model.llm.base_openai import BaseOpenAI
@@ -299,7 +299,10 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
         except Exception as e:
             log.error(f"Answer Relevancy评估出错: {str(e)}")
             result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = ["QUALITY_BAD.ANSWER_RELEVANCY_ERROR"]
+            # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+            result.status = False
+            result.applicable = False
+            result.not_applicable_kind = "execution_error"
+            result.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{e.__class__.__name__}"]
             result.reason = [f"答案相关性评估出错: {str(e)}"]
             return result

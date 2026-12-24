@@ -45,6 +45,7 @@ The first matching row decides the judge label:
 
 | Saved result | Judge label |
 |---|---|
+| `LLMRAGAnswerRelevancy` with the label `QUALITY_BAD.ANSWER_RELEVANCY_ERROR`, or `LLMRAGContextPrecision` with `QUALITY_BAD.REQUEST_FAILED` | `error` |
 | `applicable: false`, `not_applicable_kind: execution_error` | `error` |
 | `applicable: false`, no kind, a `REVIEW_EXECUTION_ERROR.` label | `error` |
 | `applicable: false`, any other case (`declined`, `structural`, no kind) | `abstain` |
@@ -54,7 +55,7 @@ The first matching row decides the judge label:
 | `status: false` | `pass` |
 | Metric absent from this record, present in another | `missing` |
 
-A judge reply that Dingo cannot parse is saved with `status: false` and `applicable: false`. It counts as an error, not as a pass. An evaluator that found an issue while one of its stages failed can save `status: true` with `applicable: false`; that is also an error. Abstentions and errors lower `coverage_rate` and stay out of the agreement figures.
+The first row is for files saved before these two metrics marked a failed call as `execution_error`. A judge reply that Dingo cannot parse is saved with `status: false` and `applicable: false`. It counts as an error, not as a pass. An evaluator that found an issue while one of its stages failed can save `status: true` with `applicable: false`; that is also an error. Abstentions and errors lower `coverage_rate` and stay out of the agreement figures.
 
 Limits:
 
@@ -62,5 +63,5 @@ Limits:
 - `result_save.field_list` must keep the label, the case ID and the results (`dingo_result`, or `raw_data` and `eval_details`).
 - Results saved before Dingo had the `applicable` field are rejected, because a failed judge call cannot be told from a pass in them.
 - With `raw: true`, Dingo renames an input field called `dingo_id` or `dingo_result` (to `dingo_id_old_v1`, for example). Use another field for the case ID.
-- Some evaluators save their own failure as an issue (`status: true` with `applicable: true`), for example `LLMRAGAnswerRelevancy`. Those count as `fail`. Metrics that only classify or tag a record never set `status`, so they count as `pass`; do not calibrate them.
+- Some evaluators still save their own failure as an issue (`status: true` with `applicable: true`): `LLMFactCheckPublic`, `LLMTaskDifficulty`, `LLMInstructionClarity`, `RuleHallucinationHHEM` and the agent evaluators in `dingo/model/llm/agent`. Those count as `fail`. Metrics that only classify or tag a record never set `status`, so they count as `pass`; do not calibrate them.
 - The per-label files written without `merge` leave out part of the results. The Spark executor writes no result files, and the retrieval executor writes a different report. None of these are supported.

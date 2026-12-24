@@ -9,6 +9,13 @@ from dingo.io.output.eval_detail import QualityLabel
 HUMAN_LABELS = ("pass", "fail")
 JUDGE_LABELS = (*HUMAN_LABELS, "abstain", "error", "missing")
 
+# Before these evaluators marked an execution_error, they saved their own failure as an
+# issue. The metric is part of the key because other evaluators can choose any label.
+LEGACY_EXECUTION_ERRORS = {
+    ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_ERROR"),
+    ("LLMRAGContextPrecision", "QUALITY_BAD.REQUEST_FAILED"),
+}
+
 
 def summarize_judge_calibration(lines: Iterable[str]) -> dict:
     """Read JSONL with one row per planned case and criterion."""
@@ -109,16 +116,19 @@ def _judge_decisions(line_number: int, eval_details: dict) -> Iterator[tuple[str
             for name in ("status", "applicable"):
                 if not isinstance(detail.get(name), bool):
                     raise ValueError(f"Line {line_number}: missing field '{name}' in {where} for metric '{metric}'")
-            yield field_key, metric.strip(), _judge_decision(detail)
+            metric = metric.strip()
+            yield field_key, metric, _judge_decision(metric, detail)
 
 
-def _judge_decision(detail: dict) -> str:
+def _judge_decision(metric: str, detail: dict) -> str:
     """Map one saved EvalDetail to a judge label.
 
-    ``applicable`` comes first: a failed evaluation is saved with ``status`` false by
-    most evaluators and true by some, and neither value is a judgement.
+    ``status`` comes last: a failed evaluation is saved with ``status`` false by most
+    evaluators and true by some, and neither value is a judgement.
     """
     labels = detail.get("label")
+    if isinstance(labels, list) and any((metric, str(label)) in LEGACY_EXECUTION_ERRORS for label in labels):
+        return "error"
     execution_failed = isinstance(labels, list) and any(
         str(label).startswith(QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX) for label in labels
     )

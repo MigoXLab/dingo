@@ -8,7 +8,7 @@ import time
 from typing import List
 
 from dingo.io.input import Data, RequiredField
-from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base import LLMCallResult, llm_response_content
 from dingo.model.llm.base_openai import BaseOpenAI
@@ -301,6 +301,7 @@ class LLMRAGContextPrecision(BaseOpenAI):
             messages = item["messages"]
             attempts = 0
             response = None
+            except_name = Exception.__name__
 
             while attempts < 3:
                 try:
@@ -311,20 +312,18 @@ class LLMRAGContextPrecision(BaseOpenAI):
                     break
                 except Exception as e:
                     attempts += 1
+                    except_name = e.__class__.__name__
                     log.error(f"发送消息失败 (尝试 {attempts}/3): {e}")
                     time.sleep(1)
 
             if response is None:
                 # 如果所有尝试都失败，返回错误结果
                 res = EvalDetail(metric=cls.__name__)
-                # res.eval_status = True
-                # res.eval_details = {
-                #     "label": ["QUALITY_BAD.REQUEST_FAILED"],
-                #     "metric": [cls.__name__],
-                #     "reason": [f"为上下文{item['context_index']+1}发送请求失败"]
-                # }
-                res.status = True
-                res.label = ["QUALITY_BAD.REQUEST_FAILED"]
+                # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+                res.status = False
+                res.applicable = False
+                res.not_applicable_kind = "execution_error"
+                res.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{except_name}"]
                 res.reason = [f"为上下文{item['context_index'] + 1}发送请求失败"]
                 return res
 

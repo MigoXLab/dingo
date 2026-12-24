@@ -9,6 +9,8 @@ from dingo.io.output.eval_detail import EvalDetail
 from dingo.io.output.judge_calibration import summarize_dingo_results, summarize_judge_calibration
 from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.llm_rag_answer_relevancy import LLMRAGAnswerRelevancy
+from dingo.model.llm.rag.llm_rag_context_precision import LLMRAGContextPrecision
 from dingo.run.cli import main
 
 JUDGE = "LLMAgentPlanQuality"
@@ -277,3 +279,95 @@ def test_cli_without_human_field_still_rejects_dingo_results(run_dingo, tmp_path
         main()
     assert error.value.code == 1
     assert "Line 1: case_id and criterion must be nonempty strings" in capsys.readouterr().err
+
+
+JUDGE_CONFIG = {"model": "m", "key": "k", "api_url": "http://judge.invalid"}
+OUTCOMES = ("agreed", "false_fails", "false_passes", "abstained", "errors", "missing")
+
+
+def _outcomes(result):
+    return {name: result[name] for name in OUTCOMES if result[name]}
+
+
+@pytest.fixture
+def run_evaluators(tmp_path, monkeypatch):
+    """Run the real LocalExecutor on the given records, with every provider call timing out."""
+    def timeout(cls, *args, **kwargs):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+    monkeypatch.setattr(BaseOpenAI, "create_client", classmethod(lambda cls: None))
+    monkeypatch.setattr(BaseOpenAI, "send_messages", classmethod(timeout))
+    monkeypatch.setattr(LLMRAGAnswerRelevancy, "_generate_multiple_questions_with_usage", classmethod(timeout))
+    # The executor writes the config to the class; monkeypatch puts the original back.
+    for evaluator in (LLMRAGAnswerRelevancy, LLMRAGContextPrecision):
+        monkeypatch.setattr(evaluator, "dynamic_config", evaluator.dynamic_config.model_copy(deep=True))
+
+    def run(records, evaluator, **result_save):
+        source = tmp_path / "input.jsonl"
+        source.write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+        summary = LocalExecutor(InputArgs(
+            input_path=str(source),
+            output_path=str(tmp_path / "run"),
+            dataset={"source": "local", "format": "jsonl"},
+            executor={"max_workers": 1, "result_save": {"merge": True, **result_save}},
+            evaluator=evaluator,
+        )).execute()
+        return summary, tmp_path / "run" / "all_results.jsonl"
+
+    return run
+
+
+def _calibrate(path, monkeypatch, capsys):
+    capsys.readouterr()
+    monkeypatch.setattr("sys.argv", ["dingo", "calibrate-judge", "--input", str(path), "--human-field", "human"])
+    main()
+    return json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("raw", [True, False])
+@pytest.mark.parametrize("metric", ["LLMRAGAnswerRelevancy", "LLMRAGContextPrecision"])
+def test_judge_timeout_in_a_rag_metric_is_an_error(run_evaluators, monkeypatch, capsys, metric, raw):
+    records = [
+        {"case_id": human, "human": human, "question": "q", "answer": "a", "contexts": ["c"]} for human in ("pass", "fail")
+    ]
+    fields = {"prompt": "question", "content": "answer", "context": "contexts"}
+    summary, path = run_evaluators(records, [{"fields": fields, "evals": [{"name": metric, "config": JUDGE_CONFIG}]}], raw=raw)
+
+    row = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+    saved = (row["dingo_result"] if raw else row)["eval_details"]["question,answer,contexts"][0]
+    assert {name: saved[name] for name in ("status", "applicable", "not_applicable_kind", "label", "score")} == {
+        "status": False, "applicable": False, "not_applicable_kind": "execution_error",
+        "label": ["REVIEW_EXECUTION_ERROR.TimeoutError"], "score": None,
+    }
+    # The run summary leaves both records out of its score, as for other failed evaluations.
+    assert (summary.num_bad, summary.num_not_applicable) == (0, 2)
+
+    # No judgement was made. Counted as fails, these would be one false fail and one agreement.
+    report = _calibrate(path, monkeypatch, capsys)
+    result = report["criteria"][metric]
+    assert (result["planned"], result["scored"], result["coverage_rate"], result["agreement_rate"]) == (2, 0, 0.0, None)
+    assert _outcomes(result) == {"errors": 2}
+    assert report["disagreements"] == []
+
+
+# What the two metrics saved for a failed call before they marked it as an execution_error.
+@pytest.mark.parametrize("raw", [True, False])
+@pytest.mark.parametrize("metric, label, counted_as", [
+    ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_ERROR", "errors"),
+    ("LLMRAGContextPrecision", "QUALITY_BAD.REQUEST_FAILED", "errors"),
+    # real findings stay findings
+    ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_FAIL", "false_fails"),
+    ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_NO_ANSWER", "false_fails"),
+    ("ArticleFactChecker", "QUALITY_BAD_ARTICLE_FACTUAL_ERROR", "false_fails"),
+    # a custom metric chooses its own labels
+    ("api_calls_succeed", "QUALITY_BAD.REQUEST_FAILED", "false_fails"),
+])
+def test_failure_labels_in_files_saved_earlier(metric, label, counted_as, raw):
+    info = ResultInfo(
+        raw_data={"case_id": "A", "human": "pass"},
+        eval_details={"content": [EvalDetail(metric=metric, status=True, label=[label])]},
+    )
+    row = info.to_raw_dict() if raw else info.to_dict()
+    assert _outcomes(summarize_dingo_results([json.dumps(row)], "human")["criteria"][metric]) == {counted_as: 1}

@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -111,6 +112,12 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     ("fwci", None, None),
     ("fwci", -0.1, "out_of_range"),
     ("fwci", float("nan"), "out_of_range"),
+    ("fwci", Decimal("0.0000"), None),
+    ("fwci", Decimal("0.3887"), None),
+    ("fwci", Decimal("-0.0001"), "out_of_range"),
+    ("fwci", Decimal("Infinity"), "out_of_range"),
+    ("fwci", Decimal("sNaN"), "out_of_range"),
+    ("fwci", "0.3887", "wrong_type"),
     ("citation_normalized_percentile", None, None),
     ("citation_normalized_percentile", {"value": 0.99962, "is_in_top_1_percent": True}, None),
     ("citation_normalized_percentile", {"value": 1.1}, "value.out_of_range"),

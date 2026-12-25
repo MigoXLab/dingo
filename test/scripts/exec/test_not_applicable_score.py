@@ -140,6 +140,68 @@ def test_local_record_with_one_applicable_evaluation_is_applicable(tmp_path, moc
     assert _counts(summary) == (2, 1, 1, 0, 50.0)
 
 
+FIELD = "content"
+WITH_RULE = [{"name": "RuleColonEnd"}]
+
+
+@pytest.mark.parametrize("save", sorted(RESULT_SAVE))
+def test_local_counts_execution_errors_per_evaluator(tmp_path, mock_judge, save):
+    # The judge fails on records 0 and 2; the rule passes every record. The score and
+    # num_not_applicable are those of a run without failures, so only this count tells.
+    mock_judge.extend([BROKEN, GOOD, BROKEN])
+
+    summary = _run_local(tmp_path, _records(3), RESULT_SAVE[save], _evaluator(WITH_RULE))
+
+    assert _counts(summary) == (3, 3, 0, 0, 100.0)
+    written = json.loads((tmp_path / "out" / "summary.json").read_text(encoding="utf-8"))
+    assert written["execution_errors"] == {FIELD: {JUDGE: 2}}
+
+
+def test_local_without_execution_errors_writes_no_count(tmp_path, mock_judge):
+    mock_judge.extend([GOOD, ISSUE])
+
+    assert "execution_errors" not in _run_local(tmp_path, _records(2), {}, _evaluator(WITH_RULE)).to_dict()
+
+
+def test_local_counts_an_execution_error_beside_an_issue(tmp_path, mock_judge):
+    # RuleColonEnd finds an issue, so only its result is saved.
+    mock_judge.append(BROKEN)
+
+    summary = _run_local(tmp_path, [{"content": "record-0 ends with:"}], {}, _evaluator(WITH_RULE))
+
+    assert _counts(summary) == (1, 0, 1, 0, 0.0)
+    assert summary.execution_errors == {FIELD: {JUDGE: 1}}
+
+
+def test_local_adds_up_execution_errors_across_batches_threads_and_groups(tmp_path, mock_judge):
+    mock_judge.extend([BROKEN, BROKEN, GOOD, BROKEN, BROKEN])
+    input_path = tmp_path / "input.jsonl"
+    input_path.write_text("\n".join(json.dumps(r) for r in _records(5)) + "\n", encoding="utf-8")
+
+    summary = LocalExecutor(InputArgs(
+        input_path=str(input_path), output_path=str(tmp_path / "out"),
+        dataset={"source": "local", "format": "jsonl"},
+        executor={"max_workers": 4, "batch_size": 2},
+        evaluator=_evaluator(WITH_RULE) * 2,  # the same evaluators in two groups
+    )).execute()
+
+    # 4 failing records, judged once in each of the 2 groups
+    assert summary.execution_errors == {FIELD: {JUDGE: 8}}
+
+
+def test_only_execution_errors_are_counted():
+    info = ResultInfo()
+    info.add_execution_errors("f", [
+        EvalDetail(metric="a"), EvalDetail(metric="b", status=True),
+        EvalDetail(metric="c", applicable=False, not_applicable_kind="structural"),
+        EvalDetail(metric="d", applicable=False, not_applicable_kind="declined"),
+        EvalDetail(metric="e", applicable=False, not_applicable_kind="execution_error"),
+    ])
+
+    assert info.execution_errors == {"f": ["e"]}
+    assert "execution_errors" not in info.to_dict()
+
+
 def test_local_record_without_evaluations_still_counts_as_good(tmp_path):
     summary = _run_local(tmp_path, _records(2), {}, [])
 
@@ -189,6 +251,33 @@ def test_spark_score_leaves_out_not_applicable_records(mock_judge, case):
 
     assert _counts(summary) == tuple(expected)
     assert summary.to_dict()["num_not_applicable"] == expected[3]
+
+
+def test_spark_counts_execution_errors_per_evaluator(mock_judge):
+    mock_judge.extend([BROKEN, GOOD, BROKEN])
+    args = InputArgs(executor={"result_save": {"bad": True}}, evaluator=_evaluator(WITH_RULE))
+    executor = SparkExecutor(input_args=args)
+    executor.initialize_spark = MagicMock(return_value=(MagicMock(), MagicMock()))
+    executor.load_data = MagicMock(return_value=_ListRDD(_Row(r) for r in _records(3)))
+
+    summary = executor.execute()
+
+    assert _counts(summary) == (3, 3, 0, 0, 100.0)
+    assert summary.to_dict()["execution_errors"] == {FIELD: {JUDGE: 2}}
+
+
+def test_spark_merges_execution_errors_of_partitions():
+    def partition(*rows):
+        acc = {"label_counts": {}, "metric_scores": {}}
+        for errors in rows:
+            acc = SparkExecutor._aggregate_eval_details(acc, {"_execution_errors": errors})
+        return acc
+
+    merged = SparkExecutor._merge_eval_details(
+        partition({"f": ["a", "b"]}, {"f": ["a"]}), partition({"f": ["a"], "g": ["a"]}, {}),
+    )
+
+    assert merged["execution_errors"] == {"f": {"a": 3, "b": 1}, "g": {"a": 1}}
 
 
 @pytest.mark.parametrize(

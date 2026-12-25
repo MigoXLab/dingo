@@ -227,7 +227,8 @@ class TestArticleFactCheckerResultStructure:
 
         assert result is not None
         assert result.metric == "ArticleFactChecker"
-        assert result.status is True  # Error = issue
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("ERROR" in label for label in result.label)
         assert any(error_msg in str(line) for line in result.reason)
 
@@ -607,7 +608,8 @@ class TestAggregateResultsErrorPaths:
         data = Data(content="test")
         result = ArticleFactChecker.aggregate_results(data, [])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("AGENT_ERROR" in label for label in result.label)
 
     def test_aggregate_results_with_recursion_limit_error(self):
@@ -620,7 +622,8 @@ class TestAggregateResultsErrorPaths:
 
         result = ArticleFactChecker.aggregate_results(data, [agent_result])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("RECURSION_LIMIT" in label for label in result.label)
         assert any("25" in str(line) for line in result.reason)
 
@@ -634,7 +637,8 @@ class TestAggregateResultsErrorPaths:
 
         result = ArticleFactChecker.aggregate_results(data, [agent_result])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("TIMEOUT" in label for label in result.label)
 
     def test_aggregate_results_with_empty_output(self):
@@ -649,7 +653,8 @@ class TestAggregateResultsErrorPaths:
 
         result = ArticleFactChecker.aggregate_results(data, [agent_result])
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("AGENT_ERROR" in label for label in result.label)
 
     def test_aggregate_results_with_valid_json_output(self):

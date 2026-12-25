@@ -151,7 +151,7 @@ class AgentWrapper:
 
         except Exception as e:
             log.error(f"Agent invocation failed: {e}")
-            return AgentWrapper._make_error_result(str(e))
+            return AgentWrapper._make_error_result(e)
 
     @staticmethod
     async def async_invoke_and_format(
@@ -197,7 +197,7 @@ class AgentWrapper:
 
         except Exception as e:
             log.error(f"Async agent invocation failed: {e}")
-            return AgentWrapper._make_error_result(str(e))
+            return AgentWrapper._make_error_result(e)
 
     @staticmethod
     def _format_agent_result(result: Dict) -> Dict[str, Any]:
@@ -229,7 +229,7 @@ class AgentWrapper:
         }
 
     @staticmethod
-    def _make_error_result(error: str) -> Dict[str, Any]:
+    def _make_error_result(error: Exception) -> Dict[str, Any]:
         """Build a standard error result dict for failed agent invocations."""
         return {
             'output': '',
@@ -237,7 +237,8 @@ class AgentWrapper:
             'tool_calls': [],
             'reasoning_steps': 0,
             'success': False,
-            'error': error,
+            'error': str(error),
+            'error_type': type(error).__name__,
         }
 
     @staticmethod

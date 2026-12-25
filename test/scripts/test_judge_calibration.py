@@ -354,14 +354,31 @@ def test_judge_timeout_in_a_rag_metric_is_an_error(run_evaluators, monkeypatch, 
     assert report["disagreements"] == []
 
 
-# What the two metrics saved for a failed call before they marked it as an execution_error.
+# What these metrics saved for their own failure before they marked it as an execution_error.
 @pytest.mark.parametrize("raw", [True, False])
 @pytest.mark.parametrize("metric, label, counted_as", [
     ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_ERROR", "errors"),
     ("LLMRAGContextPrecision", "QUALITY_BAD.REQUEST_FAILED", "errors"),
+    ("LLMFactCheckPublic", "QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_ERROR", "errors"),
+    ("LLMTaskDifficulty", "QUALITY_BAD.TASK_DIFFICULTY_ERROR", "errors"),
+    ("LLMInstructionClarity", "QUALITY_BAD.INSTRUCTION_CLARITY_ERROR", "errors"),
+    ("RuleHallucinationHHEM", "QUALITY_BAD_HALLUCINATION.MINICHECK_ERROR", "errors"),
+    ("AgentFactCheck", "QUALITY_BAD_AGENT_ERROR", "errors"),
+    ("AgentFactCheck", "QUALITY_BAD_DEPENDENCY_MISSING", "errors"),
+    ("AgentFactCheck", "QUALITY_BAD_LANGCHAIN_NOT_INSTALLED", "errors"),
+    ("AgentHallucination", "QUALITY_BAD_AGENT_ERROR", "errors"),
+    ("AgentHallucination", "QUALITY_BAD_DELEGATION_ERROR", "errors"),
+    ("ArticleFactChecker", "QUALITY_BAD_AGENT_ERROR", "errors"),
+    ("ArticleFactChecker", "QUALITY_BAD_AGENT_OVERALL_TIMEOUT", "errors"),
     # real findings stay findings
     ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_FAIL", "false_fails"),
     ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_NO_ANSWER", "false_fails"),
+    ("LLMFactCheckPublic", "QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_FAILED", "false_fails"),
+    ("LLMTaskDifficulty", "QUALITY_BAD.TASK_TOO_HARD", "false_fails"),
+    ("LLMInstructionClarity", "QUALITY_BAD.INSTRUCTION_CLARITY_FAIL", "false_fails"),
+    ("RuleHallucinationHHEM", "QUALITY_BAD_HALLUCINATION.HALLUCINATION_DETECTED", "false_fails"),
+    ("AgentFactCheck", "QUALITY_BAD_HALLUCINATION", "false_fails"),
+    ("AgentHallucination", "QUALITY_BAD_NO_WEB_CONTEXT", "false_fails"),
     ("ArticleFactChecker", "QUALITY_BAD_ARTICLE_FACTUAL_ERROR", "false_fails"),
     # a custom metric chooses its own labels
     ("api_calls_succeed", "QUALITY_BAD.REQUEST_FAILED", "false_fails"),

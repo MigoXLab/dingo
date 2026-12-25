@@ -14,6 +14,17 @@ JUDGE_LABELS = (*HUMAN_LABELS, "abstain", "error", "missing")
 LEGACY_EXECUTION_ERRORS = {
     ("LLMRAGAnswerRelevancy", "QUALITY_BAD.ANSWER_RELEVANCY_ERROR"),
     ("LLMRAGContextPrecision", "QUALITY_BAD.REQUEST_FAILED"),
+    ("LLMFactCheckPublic", "QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_ERROR"),
+    ("LLMTaskDifficulty", "QUALITY_BAD.TASK_DIFFICULTY_ERROR"),
+    ("LLMInstructionClarity", "QUALITY_BAD.INSTRUCTION_CLARITY_ERROR"),
+    ("RuleHallucinationHHEM", "QUALITY_BAD_HALLUCINATION.MINICHECK_ERROR"),
+    ("AgentFactCheck", "QUALITY_BAD_AGENT_ERROR"),
+    ("AgentFactCheck", "QUALITY_BAD_DEPENDENCY_MISSING"),
+    ("AgentFactCheck", "QUALITY_BAD_LANGCHAIN_NOT_INSTALLED"),
+    ("AgentHallucination", "QUALITY_BAD_AGENT_ERROR"),
+    ("AgentHallucination", "QUALITY_BAD_DELEGATION_ERROR"),
+    ("ArticleFactChecker", "QUALITY_BAD_AGENT_ERROR"),
+    ("ArticleFactChecker", "QUALITY_BAD_AGENT_OVERALL_TIMEOUT"),
 }
 
 

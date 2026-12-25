@@ -723,7 +723,7 @@ print(result)
 2. **详细报告**：每个规则违反的具体问题
 
 报告说明：
-1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` 统计没有任何评估适用的记录（例如 LLM 判官调用失败）。这些记录仍计入 `num_good` 和 `total`，但不计入 score；没有任何适用记录时 score 为 0。
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` 统计没有任何评估适用的记录（例如 LLM 判官调用失败）。这些记录仍计入 `num_good` 和 `total`，但不计入 score；没有任何适用记录时 score 为 0。`execution_errors` 按字段和评估器统计执行失败的评估次数，例如 `{"content": {"LLMInstructionClarity": 2}}`。它也包括已由其他评估器判定的记录（`num_not_applicable` 不统计这些记录），且不受 `result_save` 影响。没有失败时不输出该字段。
 2. **type_ratio**: 类型的数量 / 总数, 例如: `QUALITY_BAD_COMPLETENESS` / `total`
 
 概要示例：

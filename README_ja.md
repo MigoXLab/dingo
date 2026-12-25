@@ -722,7 +722,7 @@ print(result)
 2. **詳細レポート**: 各ルール違反の具体的な問題
 
 レポートの説明：
-1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` は、どの評価も適用されなかったレコード（例：LLM ジャッジの呼び出し失敗）の数です。これらは `num_good` と `total` には含まれますが、score からは除外されます。適用されたレコードがない場合、score は 0 です。
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` は、どの評価も適用されなかったレコード（例：LLM ジャッジの呼び出し失敗）の数です。これらは `num_good` と `total` には含まれますが、score からは除外されます。適用されたレコードがない場合、score は 0 です。`execution_errors` は、実行に失敗した評価の数をフィールドと評価器ごとに示します（例：`{"content": {"LLMInstructionClarity": 2}}`）。`num_not_applicable` に含まれない、他の評価器が判定したレコードも対象で、`result_save` の設定には左右されません。失敗がない場合、このキーは出力されません。
 2. **type_ratio**: タイプの数 / 総数, 例: `QUALITY_BAD_COMPLETENESS` / `total`
 
 サマリー例：

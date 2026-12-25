@@ -899,8 +899,17 @@ def test_paper_locations_source_empty_and_type_errors_accumulate():
     )
 
 
-def test_paper_locations_source_allows_null():
-    assert rule_paper.check_locations([{**_paper_location(), "source": None}]) == (False, [], [])
+def test_paper_locations_source_rejects_null():
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["locations"]})
+    result = model.eval(Data(locations=[{**_paper_location(), "source": None}]))
+    assert result.label == ["locations.source.null"]
+    assert result.reason == ["locations: item[0].source is null"]
+
+
+def test_paper_locations_source_accepts_null_for_all_required_keys():
+    location = {**_paper_location(), "source": dict.fromkeys(PAPER_SOURCE_KEYS)}
+    assert rule_paper.check_locations([location]) == (False, [], [])
 
 
 def test_paper_locations_source_collects_missing_keys_in_nonempty_object():
@@ -918,8 +927,8 @@ def test_paper_locations_source_allows_extra_keys():
 
 
 @pytest.mark.parametrize("key, value", [
-    ("id", None), ("display_name", []), ("issn_l", 1), ("issn", [1]),
-    ("is_oa", 2), ("is_in_doaj", "false"), ("is_core", None), ("listed_in", [False]),
+    ("id", 1), ("display_name", []), ("issn_l", 1), ("issn", [1]),
+    ("is_oa", 2), ("is_in_doaj", "false"), ("is_core", 2), ("listed_in", [False]),
     ("type", {}), ("host_organization", []), ("host_organization_name", True),
     ("host_organization_lineage", ""), ("host_organization_lineage_names", [{}]),
 ])
@@ -928,18 +937,14 @@ def test_paper_locations_source_checks_each_nested_value(key, value):
     location["source"][key] = value
 
     result = rule_paper.check_locations([location])
-    if value is None:
-        assert result[1] == [f"source.{key}.null"]
-        assert result[2] == [f"item[0].source.{key} is null"]
-    else:
-        assert result[1] == [f"source.{key}.wrong_type"]
-        assert result[2][0].startswith(f"item[0].source.{key} must be ")
+    assert result[1] == [f"source.{key}.wrong_type"]
+    assert result[2][0].startswith(f"item[0].source.{key} must be ")
 
 
 def test_paper_locations_source_accumulates_missing_and_invalid_values():
     location = _paper_location()
-    del location["source"]["id"]
-    location["source"].update(issn=["1234-5678", None], is_oa="true")
+    del location["source"]["display_name"]
+    location["source"].update(id=None, issn=["1234-5678", None], is_oa="true")
 
     assert rule_paper.check_locations([location])[1] == [
         "source.missing_key", "source.issn.null", "source.is_oa.wrong_type",

@@ -26,7 +26,7 @@
 | `language` | 4 |
 | `author` | 9 |
 | `resources` | 30 |
-| `locations` | 61 |
+| `locations` | 56 |
 | `access_is_oa` | 5 |
 | `access_oa_status` | 5 |
 | `access_oa_url` | 4 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **469** |
+| **合计** | **464** |
 
 ## metadata_type
 
@@ -293,11 +293,12 @@
 | `license.null` | 许可证为 null | `license` 为 `null` 时标记，先于类型检查。 |
 | `license.wrong_type` | 许可证类型错误 | `license` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `license.null`。 |
 | `license.unsupported_value` | 许可证不合法 | `license` 仅允许字符串：`cc-by`、`cc-by-nc`、`cc-by-sa`、`cc-by-nd`、`cc-by-nc-sa`、`cc-by-nc-nd`、`other-oa`、`cc0`、`""`、`public-domain`、`publisher-specific-oa`、`publisher-specific`、`wiley-specific`、`elsevier-specific`、`oup-specific`、`acs-specific`、`rsc-specific`、`iop-specific`、`unspecified-oa`、`implied-oa`、`nonexclusive-distrib`、`gpl-v1`、`gpl-v2`、`gpl-v3`、`mit`、`apache-2-0`、`isc`、`ogl-c`、`pd`。 |
-| `source.wrong_type` | 来源类型错误 | `source` 不是对象时标记，包括字符串和列表。`null` 允许通过。 |
+| `source.null` | 来源为 null | `source` 为 `null` 时标记。 |
+| `source.wrong_type` | 来源类型错误 | `source` 的非 null 值不是对象时标记，例如字符串或列表。 |
 | `source.empty` | 来源为空 | `source` 是空对象 `{}` 时标记，跳过其内部检查，继续检查后续对象。 |
 | `source.missing_key` | 来源 key 缺失 | 非空 `source` 缺少以下任一 key 时逐项标记：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`listed_in`、`type`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`。允许额外 key。 |
-| `source.<字段>.null` | 值为 null | 不允许为 `null` 的来源子字段为 `null`，或 `issn`、`listed_in`、`host_organization_lineage`、`host_organization_lineage_names` 的列表元素为 `null`。 |
-| `source.<字段>.wrong_type` | 来源字段类型错误 | `id`、`display_name`、`issn_l`、`type`、`host_organization` 和 `host_organization_name` 为字符串。`is_oa`、`is_in_doaj` 和 `is_core` 为布尔值，也兼容整数 `0` 和 `1`。`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 为字符串列表。`issn_l`、`issn`、`host_organization` 和 `host_organization_name` 可为 `null`。 |
+| `source.<字段>.null` | 列表元素为 null | `issn`、`listed_in`、`host_organization_lineage` 或 `host_organization_lineage_names` 的列表元素为 `null`。 |
+| `source.<字段>.wrong_type` | 来源字段类型错误 | 所有必需键的值均可为 `null`。其余值按类型检查。`id`、`display_name`、`issn_l`、`type`、`host_organization` 和 `host_organization_name` 为字符串。`is_oa`、`is_in_doaj` 和 `is_core` 为布尔值，也兼容整数 `0` 和 `1`。`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 为字符串列表。 |
 | `version.null` | 版本为 null | `version` 为 `null` 时标记，先于类型检查。 |
 | `version.wrong_type` | 版本类型错误 | `version` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `version.null`。 |
 | `version.unsupported_value` | 版本不合法 | 字符串 `version` 仅允许 `publishedVersion`、`acceptedVersion`、`submittedVersion`；空字符串 `""` 允许通过，不再检查取值。区分大小写，其他字符串不合法。 |

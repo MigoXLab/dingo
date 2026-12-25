@@ -253,7 +253,7 @@ def check_locations(locations: Any) -> ValidationResult:
 
     def _check_source(source: Any) -> ValidationResult:
         if source is None:
-            return BaseFieldValidation._ok()
+            return BaseFieldValidation._fail("source.null", "source is null")
         if not isinstance(source, dict):
             return BaseFieldValidation._fail("source.wrong_type", "source must be an object")
         if not source:
@@ -273,7 +273,6 @@ def check_locations(locations: Any) -> ValidationResult:
             "host_organization_lineage": list,
             "host_organization_lineage_names": list,
         }
-        nullable_keys = {"issn_l", "issn", "host_organization", "host_organization_name"}
         type_names = {str: "a string", bool: "a boolean", list: "a list of strings"}
         labels: list[str] = []
         reasons: list[str] = []
@@ -284,9 +283,6 @@ def check_locations(locations: Any) -> ValidationResult:
                 continue
             value = source[key]
             if value is None:
-                if key not in nullable_keys:
-                    labels.append(f"source.{key}.null")
-                    reasons.append(f"source.{key} is null")
                 continue
             if expected_type is bool and isinstance(value, int) and value in (0, 1):
                 continue

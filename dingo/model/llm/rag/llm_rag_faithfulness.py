@@ -260,6 +260,15 @@ class LLMRAGFaithfulness(BaseOpenAI):
         return verdicts
 
     @classmethod
+    def _read_fallback_score(cls, response_json: dict, response: str) -> float:
+        """没有陈述时使用判官自己的 score：缺失为 0，不是 0-10 的数字就抛出 ConvertJsonError。"""
+        score = response_json.get("score", 0)
+        # NaN 的任何比较都是 False，因此也会在这里被拒绝
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
+            raise ConvertJsonError(f"{cls.__name__} score is not a number from 0 to 10: {response[:500]}")
+        return score
+
+    @classmethod
     def process_response(cls, response: str) -> EvalDetail:
         """
         处理LLM响应
@@ -284,6 +293,8 @@ class LLMRAGFaithfulness(BaseOpenAI):
             response_json = json.loads(response.strip())
         except json.JSONDecodeError:
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
+        if not isinstance(response_json, dict):
+            raise ConvertJsonError(f"{cls.__name__} response is not a JSON object: {response[:500]}")
 
         # 解析响应
         statements = response_json.get("statements")
@@ -298,7 +309,8 @@ class LLMRAGFaithfulness(BaseOpenAI):
             reported = response_json.get("score")
             score = faithful_count * 10 / total_count
             # 0.1 的容差放过正常的四舍五入，例如 2/3 写成 6.67 或 6.7
-            if isinstance(reported, (int, float)) and not score - 0.1 <= reported <= score + 0.1:
+            is_number = isinstance(reported, (int, float)) and not isinstance(reported, bool)
+            if is_number and not score - 0.1 <= reported <= score + 0.1:
                 log.warning(
                     f"{cls.__name__} score {reported} disagrees with the verdicts "
                     f"({faithful_count}/{total_count}); scoring from the verdicts"
@@ -310,7 +322,7 @@ class LLMRAGFaithfulness(BaseOpenAI):
                 reason += f"\n{i}. [{status}] {stmt.get('statement', '')}\n   理由: {stmt.get('reason', '')}"
         else:
             # 0/0 没有定义，沿用判官给出的 score（缺失时为 0）
-            score = response_json.get("score", 0)
+            score = cls._read_fallback_score(response_json, response)
             reason = "未提取到任何陈述"
 
         result = EvalDetail(metric=cls.__name__)

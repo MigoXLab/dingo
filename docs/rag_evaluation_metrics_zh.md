@@ -542,7 +542,7 @@ LLMRAGAnswerRelevancy.dynamic_config = EvaluatorLLMArgs(
 Faithfulness = (上下文支持的声明数 / 总声明数) × 10
 ```
 
-分数由判官给出的 verdict 计算，不采用判官自己写的总分。响应缺少 `statements` 列表，或某个 verdict 不是 0 或 1 时，记为执行错误，不给分数。判官没有提取到任何陈述时，沿用它给出的分数（未给出则为 0）。
+分数由判官给出的 verdict 计算，不采用判官自己写的总分。响应缺少 `statements` 列表，或某个 verdict 不是 0 或 1 时，记为执行错误，不给分数。判官没有提取到任何陈述时，沿用它给出的分数（未给出则为 0）；这个分数不是 0 到 10 的数字时，同样记为执行错误。
 
 **输入要求**:
 - `user_input`: 用户问题（生成答案时需要）

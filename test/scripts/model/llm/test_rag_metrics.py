@@ -46,6 +46,20 @@ UNREADABLE_FAITHFULNESS_REPLIES = {
     "verdict_half": _faithfulness_reply([1, 0.5], score=8),
     "verdict_text": _faithfulness_reply([1, "yes"], score=8),
     "verdict_list": _faithfulness_reply([1, [1]], score=8),
+    # 合法的 JSON，但不是对象
+    "json_list": '[]',
+    "json_null": 'null',
+    "json_text": '"ok"',
+    "json_number": '8',
+    # 没有陈述，判官自己的 score 也不能用
+    "fallback_null": '{"statements": [], "score": null}',
+    "fallback_text": '{"statements": [], "score": "5"}',
+    "fallback_true": '{"statements": [], "score": true}',
+    "fallback_nan": '{"statements": [], "score": NaN}',
+    "fallback_infinity": '{"statements": [], "score": Infinity}',
+    "fallback_85": '{"statements": [], "score": 85}',
+    "fallback_just_above_10": '{"statements": [], "score": 10.01}',
+    "fallback_negative": '{"statements": [], "score": -1}',
 }
 
 
@@ -111,6 +125,13 @@ class TestFaithfulnessScoreFromVerdicts:
         assert result.effective_verdict == "n/a"
         assert len(calls) == 1  # 格式错误不重试
 
+    @pytest.mark.parametrize("score, failed", [(0, True), (4.99, True), (5, False), (10, False)])
+    def test_without_statements_a_valid_score_is_kept(self, score, failed):
+        result = LLMRAGFaithfulness.process_response(json.dumps({"statements": [], "score": score}))
+
+        assert result.score == score
+        assert result.status is failed
+
     def test_only_a_real_disagreement_is_logged(self, monkeypatch):
         warnings = []
         monkeypatch.setattr(faithfulness_module.log, "warning", lambda msg, *a, **k: warnings.append(msg))
@@ -118,6 +139,7 @@ class TestFaithfulnessScoreFromVerdicts:
         for reported in (6.67, 6.7, 6.6):  # 2/3 的常见舍入写法
             LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0], score=reported))
         LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0]))
+        LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0], score=True))  # 布尔值不是分数
         assert warnings == []
 
         LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 0, 0], score=8))

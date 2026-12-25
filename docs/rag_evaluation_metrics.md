@@ -227,7 +227,7 @@ ValueError: Embedding model not initialized. Please configure 'embedding_config'
 Faithfulness = (Context-supported claims / Total claims) × 10
 ```
 
-The score is counted from the judge's verdicts, not taken from the total the judge writes. A reply without a `statements` list, or with a verdict that is not 0 or 1, is reported as an execution error and gets no score. If the judge finds no statements at all, its own score is kept (0 if it gives none).
+The score is counted from the judge's verdicts, not taken from the total the judge writes. A reply without a `statements` list, or with a verdict that is not 0 or 1, is reported as an execution error and gets no score. If the judge finds no statements at all, its own score is kept (0 if it gives none); a score that is not a number from 0 to 10 is an execution error too.
 
 **Recommended Threshold**: 7 (out of 10)
 

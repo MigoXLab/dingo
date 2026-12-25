@@ -77,6 +77,55 @@ def test_calibration_strips_criterion_and_case_id_before_grouping():
     ]
 
 
+def _calibrate_counts(**criteria):
+    """Calibrate a panel given as ``criterion={(human, judge): number of cases}``."""
+    rows = []
+    for criterion, counts in criteria.items():
+        decisions = [pair for pair, number in counts.items() for _ in range(number)]
+        rows += [
+            json.dumps({"case_id": str(index), "criterion": criterion, "human": human, "judge": judge})
+            for index, (human, judge) in enumerate(decisions)
+        ]
+    return summarize_judge_calibration(rows)["criteria"]
+
+
+def test_interval_tells_a_small_panel_from_a_large_one():
+    criteria = _calibrate_counts(
+        small={("fail", "fail"): 5},
+        large={("fail", "fail"): 100},
+        mixed={("pass", "pass"): 10, ("fail", "fail"): 6, ("fail", "pass"): 3, ("pass", "fail"): 1},
+    )
+    assert criteria["small"]["false_pass_rate"] == criteria["large"]["false_pass_rate"] == 0
+    # Reference values: 0 of 5, 0 of 100 and 16 of 20.
+    assert criteria["small"]["false_pass_rate_ci95"] == pytest.approx([0, 0.434], abs=5e-4)
+    assert criteria["large"]["false_pass_rate_ci95"] == pytest.approx([0, 0.037], abs=5e-4)
+    assert criteria["mixed"]["agreement_rate_ci95"] == pytest.approx([0.584, 0.919], abs=5e-4)
+
+
+@pytest.mark.parametrize("cases, far_bound", [(1, 0.7935), (3, 0.5615), (20, 0.1611)])
+def test_interval_when_the_judge_is_always_right_or_always_wrong(cases, far_bound):
+    criteria = _calibrate_counts(right={("fail", "fail"): cases}, wrong={("fail", "pass"): cases})
+    none, every = [0, pytest.approx(far_bound, abs=1e-4)], [pytest.approx(1 - far_bound, abs=1e-4), 1]
+    # The near bound is exactly 0 or 1, without a rounding residue.
+    assert (criteria["right"]["false_pass_rate_ci95"], criteria["right"]["agreement_rate_ci95"]) == (none, every)
+    assert (criteria["wrong"]["false_pass_rate_ci95"], criteria["wrong"]["agreement_rate_ci95"]) == (every, none)
+
+
+def test_no_interval_without_a_rate():
+    criteria = _calibrate_counts(
+        only_human_pass={("pass", "pass"): 3},
+        nothing_scored={("pass", "error"): 1, ("fail", "abstain"): 1, ("fail", None): 1},
+    )
+    for result in criteria.values():
+        for name in ("coverage_rate", "agreement_rate", "false_pass_rate", "false_fail_rate"):
+            assert (result[name] is None) == (result[f"{name}_ci95"] is None), name
+    assert criteria["only_human_pass"]["false_pass_rate_ci95"] is None
+    assert criteria["only_human_pass"]["false_fail_rate_ci95"] == [0, pytest.approx(0.5615, abs=1e-4)]
+    # Errors, abstentions and missing decisions count for coverage only.
+    assert criteria["nothing_scored"]["agreement_rate_ci95"] is None
+    assert criteria["nothing_scored"]["coverage_rate_ci95"] == [0, pytest.approx(0.5615, abs=1e-4)]
+
+
 @pytest.fixture
 def run_dingo(tmp_path, monkeypatch):
     """Run the real LocalExecutor with a stub judge and return the lines of all_results.jsonl.
@@ -139,7 +188,10 @@ def test_cli_calibrates_the_file_dingo_writes(run_dingo, tmp_path, monkeypatch, 
 
     # By hand: A, B, C, D and H are scored; A, D and H agree. E, F and G have status false
     # but no judgement. Reading status alone gives 8 scored and 3 false passes out of 4.
-    assert json.loads(capsys.readouterr().out) == {
+    report = json.loads(capsys.readouterr().out)
+    result = report["criteria"][JUDGE]
+    intervals = {name: result.pop(name) for name in list(result) if name.endswith("_ci95")}
+    assert report == {
         "criteria": {
             JUDGE: {
                 "planned": 8, "human_pass": 4, "human_fail": 4, "scored": 5, "coverage_rate": 5 / 8,
@@ -152,6 +204,13 @@ def test_cli_calibrates_the_file_dingo_writes(run_dingo, tmp_path, monkeypatch, 
             {"case_id": "B", "criterion": JUDGE, "human": "pass", "judge": "fail"},
             {"case_id": "C", "criterion": JUDGE, "human": "fail", "judge": "pass"},
         ],
+    }
+    # By hand from the formula, for 5 of 8, 3 of 5, 1 of 2 and 1 of 3.
+    assert intervals == {
+        "coverage_rate_ci95": pytest.approx([0.3057, 0.8632], abs=1e-4),
+        "agreement_rate_ci95": pytest.approx([0.2307, 0.8824], abs=1e-4),
+        "false_pass_rate_ci95": pytest.approx([0.0945, 0.9055], abs=1e-4),
+        "false_fail_rate_ci95": pytest.approx([0.0615, 0.7923], abs=1e-4),
     }
 
 

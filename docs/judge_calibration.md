@@ -16,6 +16,10 @@ dingo calibrate-judge --input panel.jsonl > calibration.json
 
 The JSON report includes planned counts, completed pass/fail scores, abstentions, errors, and missing decisions by criterion. `coverage_rate` is `scored / planned`. Agreement uses completed pass/fail scores. False-pass rate uses scored human failures, and false-fail rate uses scored human passes. A rate with a zero denominator is null. Disagreement rows include case IDs to help reviewers find the original records.
 
+Each rate has a 95% Wilson score interval next to it, as `[low, high]`: `false_pass_rate_ci95` belongs to `false_pass_rate`, and so on. It shows which underlying rates fit the panel. 0 false passes in 5 human failures gives 0% to 43.4%, and 0 in 100 gives 0% to 3.7%, so the first panel is too small to call the judge safe. Without a rate, the interval is null too.
+
+The interval treats every row of a criterion as an independent case. If rows are related, such as several questions about one invoice or errors from one outage, the real uncertainty is larger. It does not cover wrong human labels or a panel that differs from your real data.
+
 Review coverage alongside the rates. The command grades the supplied panel and makes no model calls.
 
 ## Reading Dingo's own results

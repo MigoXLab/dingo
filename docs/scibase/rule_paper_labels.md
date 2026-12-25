@@ -49,8 +49,8 @@
 | `best_oa_location` | 4 |
 | `access_xinghe_repository_content_length` | 3 |
 | `access_xinghe_repository_content_type` | 4 |
-| `access_xinghe_repository_file_format` | 4 |
-| `access_xinghe_repository_file_type` | 4 |
+| `access_xinghe_repository_file_format` | 5 |
+| `access_xinghe_repository_file_type` | 5 |
 | `access_xinghe_repository_is_broken` | 3 |
 | `access_xinghe_repository_obtain_timestamp` | 3 |
 | `access_xinghe_repository_origin_url` | 4 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **461** |
+| **合计** | **463** |
 
 ## metadata_type
 
@@ -570,7 +570,7 @@
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_content_type` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
 | `wrong_type` | 字段类型错误 | 值须为字符串。 |
-| `unsupported_value` | MIME 类型不受支持 | 值须匹配随包附带的 MIME 类型清单，忽略大小写。填写媒体类型本身。 [MIME 清单来源](https://mimetype.io/all-types) |
+| `unsupported_value` | MIME 类型不受支持 | 允许 `""`。非空字符串须匹配随包附带的 MIME 类型清单，忽略大小写。 [MIME 清单来源](https://mimetype.io/all-types) |
 
 ## access_xinghe_repository_file_format
 
@@ -579,7 +579,8 @@
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_file_format` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
 | `wrong_type` | 字段类型错误 | 值须为字符串。 |
-| `unsupported_value` | 文件格式不受支持 | 支持 libmagic 5.48 的扩展名、表中列举的 `html`、`ogg` 及 `unknown`，忽略大小写。 [扩展名清单来源](https://github.com/file/file/tree/FILE5_48/magic/Magdir) |
+| `empty` | 值为空字符串 | `access_xinghe_repository_has_fulltext` 为 `true` 且此字段为 `""` 时标记。 |
+| `unsupported_value` | 文件格式不受支持 | 非空字符串须为 libmagic 5.48 的扩展名、`html`、`ogg` 或 `unknown`，忽略大小写。 [扩展名清单来源](https://github.com/file/file/tree/FILE5_48/magic/Magdir) |
 
 ## access_xinghe_repository_file_type
 
@@ -588,7 +589,8 @@
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_file_type` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
 | `wrong_type` | 字段类型错误 | 值须为字符串。 |
-| `unsupported_value` | 文件类型不受支持 | 值须为 `paper`、`ebook`、`textbook`、`patent`、`report` 或 `other`。 |
+| `empty` | 值为空字符串 | `access_xinghe_repository_has_fulltext` 为 `true` 且此字段为 `""` 时标记。 |
+| `unsupported_value` | 文件类型不受支持 | 非空字符串须为 `paper`、`ebook`、`textbook`、`patent`、`report` 或 `other`。 |
 
 ## access_xinghe_repository_is_broken
 

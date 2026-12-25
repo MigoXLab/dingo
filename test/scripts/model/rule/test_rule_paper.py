@@ -131,7 +131,7 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_content_type", "application/pdf", None),
     ("access_xinghe_repository_content_type", "Application/PDF", None),
     ("access_xinghe_repository_content_type", "application/unsupported-example", "unsupported_value"),
-    ("access_xinghe_repository_content_type", "", "unsupported_value"),
+    ("access_xinghe_repository_content_type", "", None),
     ("access_xinghe_repository_file_format", "docx", None),
     ("access_xinghe_repository_file_format", "ogg", None),
     ("access_xinghe_repository_file_format", "html", None),
@@ -185,6 +185,24 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("has_fulltext, expected_status", [
+    (False, False), (0, False), ("false", False),
+    (True, True), (1, True), ("true", True),
+])
+def test_paper_empty_fulltext_metadata(has_fulltext, expected_status):
+    fields = [
+        "access_xinghe_repository_content_type",
+        "access_xinghe_repository_file_format",
+        "access_xinghe_repository_file_type",
+    ]
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": fields})
+    result = model.eval(Data(access_xinghe_repository_has_fulltext=has_fulltext, **dict.fromkeys(fields, "")))
+
+    assert result.status is expected_status
+    assert result.label == ([f"{field}.empty" for field in fields[1:]] if expected_status else ["QUALITY_GOOD"])
 
 
 @pytest.mark.parametrize("status, path, label", [

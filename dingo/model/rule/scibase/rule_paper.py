@@ -506,26 +506,38 @@ def check_access_xinghe_repository_content_type(access_xinghe_repository_content
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_content_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
-    if access_xinghe_repository_content_type.lower() not in _MIME_TYPES:
+    if access_xinghe_repository_content_type != "" and access_xinghe_repository_content_type.lower() not in _MIME_TYPES:
         return BaseFieldValidation._fail("unsupported_value", "value must be a MIME type listed by mimetype.io")
     return BaseFieldValidation._ok()
 
 
-def check_access_xinghe_repository_file_format(access_xinghe_repository_file_format: Any) -> ValidationResult:
+def check_access_xinghe_repository_file_format(
+    access_xinghe_repository_file_format: Any, has_fulltext: Any = None,
+) -> ValidationResult:
     if access_xinghe_repository_file_format is None:
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_file_format, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_format == "":
+        if has_fulltext is True:
+            return BaseFieldValidation._fail("empty", "value cannot be empty when access_xinghe_repository_has_fulltext=true")
+        return BaseFieldValidation._ok()
     if access_xinghe_repository_file_format.lower() not in _FILE_FORMATS:
         return BaseFieldValidation._fail("unsupported_value", "value must be a supported file format or 'unknown'")
     return BaseFieldValidation._ok()
 
 
-def check_access_xinghe_repository_file_type(access_xinghe_repository_file_type: Any) -> ValidationResult:
+def check_access_xinghe_repository_file_type(
+    access_xinghe_repository_file_type: Any, has_fulltext: Any = None,
+) -> ValidationResult:
     if access_xinghe_repository_file_type is None:
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_file_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if access_xinghe_repository_file_type == "":
+        if has_fulltext is True:
+            return BaseFieldValidation._fail("empty", "value cannot be empty when access_xinghe_repository_has_fulltext=true")
+        return BaseFieldValidation._ok()
     if access_xinghe_repository_file_type not in {"paper", "ebook", "textbook", "patent", "report", "other"}:
         return BaseFieldValidation._fail(
             "unsupported_value", "value must be one of paper, ebook, textbook, patent, report or other",
@@ -965,9 +977,11 @@ class RulePaperFieldValidation(BaseFieldValidation):
         ),
         "access_xinghe_repository_file_format": lambda record: check_access_xinghe_repository_file_format(
             record.get("access_xinghe_repository_file_format"),
+            record.get("access_xinghe_repository_has_fulltext"),
         ),
         "access_xinghe_repository_file_type": lambda record: check_access_xinghe_repository_file_type(
             record.get("access_xinghe_repository_file_type"),
+            record.get("access_xinghe_repository_has_fulltext"),
         ),
         "access_xinghe_repository_is_broken": lambda record: check_access_xinghe_repository_is_broken(
             record.get("access_xinghe_repository_is_broken"),

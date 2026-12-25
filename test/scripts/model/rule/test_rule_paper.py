@@ -220,18 +220,20 @@ def test_paper_processed_path_depends_on_process_status(status, path, label):
     assert model.eval(record).label == [label]
 
 
-@pytest.mark.parametrize("identifiers, indexed_in, label", [
-    ({}, ["openalex"], "QUALITY_GOOD"),
-    ({"openalex": {"id": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, ["openalex"], "QUALITY_GOOD"),
-    ({"openalex": "W42"}, ["openalex", "arxiv"], "identifiers.missing_source"),
-    ({"DOI": "10.1038/s41586-025-00001-0"}, [], "identifiers.doi_key_not_normalized"),
-    ({"doi": "https://doi.org/10.1038/s41586-025-00001-0"}, [], "identifiers.doi.format_invalid"),
+@pytest.mark.parametrize("identifiers, indexed_in", [
+    ({}, ["openalex"]),
+    ({"openalex": {"id": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, ["openalex"]),
+    ({"openalex": "W42"}, ["openalex", "arxiv"]),
+    ({"DOI": "10.1038/s41586-025-00001-0"}, []),
+    ({"doi": "https://doi.org/10.1038/s41586-025-00001-0"}, []),
 ])
-def test_paper_identifiers_uses_canonical_doi_and_indexes(identifiers, indexed_in, label):
+def test_paper_identifiers_accepts_objects_regardless_of_contents(identifiers, indexed_in):
     model = rule_paper.RulePaperFieldValidation()
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["identifiers"]})
 
-    assert model.eval(Data(identifiers=identifiers, indexed_in=indexed_in)).label == [label]
+    result = model.eval(Data(identifiers=identifiers, indexed_in=indexed_in))
+    assert result.status is False
+    assert result.label == ["QUALITY_GOOD"]
 
 
 @pytest.mark.parametrize(

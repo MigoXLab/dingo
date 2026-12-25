@@ -64,7 +64,7 @@
 | `fieldsOfStudy` | 3 |
 | `funding_information` | 3 |
 | `fwci` | 3 |
-| `identifiers` | 10 |
+| `identifiers` | 3 |
 | `indexed_in` | 3 |
 | `influential_citation_count` | 3 |
 | `keywords` | 3 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **463** |
+| **合计** | **456** |
 
 ## metadata_type
 
@@ -721,20 +721,11 @@
 
 ## identifiers
 
-DOI 值可以省略、为 `null` 或为 `""`。收录来源的对应规则见 [星河图书馆 QA 测试代码](https://aicarrier.feishu.cn/wiki/WwGvw5iZ8iPZfmkx3I3cdxStnLQ)。
-
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `identifiers` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
 | `wrong_type` | 字段类型错误 | 值须为对象，允许空对象 `{}`。 |
-| `doi_key_not_normalized` | DOI 键名不规范 | DOI 键须精确写为 `doi`。 |
-| `doi.empty` | DOI 值为空白 | DOI 值为仅含空白的字符串。 |
-| `doi.wrong_type` | DOI 值类型错误 | 非空 DOI 值须为字符串。 |
-| `doi.not_lowercase` | DOI 包含大写字母 | 非空 DOI 值须为小写。 |
-| `doi.format_invalid` | DOI 格式错误 | 非空 DOI 值须符合 DOI 格式，填写去掉 URL 前缀的 DOI。 |
-| `doi.error_prefix` | DOI 使用测试前缀 | DOI 使用了保留给测试的前缀。 |
-| `missing_source` | 缺少收录来源 | 标识符对象非空时，`indexed_in` 中的每个来源名都须有对应的键。 |
 
 ## indexed_in
 

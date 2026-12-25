@@ -83,9 +83,9 @@ class BaseFieldValidation(BaseRule):
         for field in json_list_fields | json_object_fields:
             if field in normalized:
                 normalized[field] = cls._normalize_json_like_field(normalized.get(field))
-        normalized["access_xinghe_repository_has_fulltext"] = cls._normalize_bool_field(
-            normalized.get("access_xinghe_repository_has_fulltext")
-        )
+        fulltext_field = "access_xinghe_repository_has_fulltext"
+        if fulltext_field in normalized:
+            normalized[fulltext_field] = cls._normalize_bool_field(normalized[fulltext_field])
         return normalized
 
     def eval(self, input_data: Data) -> EvalDetail:

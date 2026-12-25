@@ -311,7 +311,7 @@ converter 只为 `evaluator[].evals` 中选中的指标生成辅助字段，并�
 
 **缺失情况与使用边界**
 
-工具返回顺序为 `b`、`a`，输出仍按 `a`、`b`、`save` 排列。没有调用时输出 `{"steps": []}`。重复有效 ID 会报错。耗时有效性及异常阈值由规则判断；某个分组至少有 3 个有效正耗时才参与检测。规则优先读取 `duration` 和 `group`，缺少对应键时再读取 `duration_seconds` 和 `type`。
+工具返回顺序为 `b`、`a`，输出仍按 `a`、`b`、`save` 排列。没有调用时输出 `{"steps": []}`。重复有效 ID 会报错。耗时有效性及异常阈值由规则判断；某个分组至少有 11 个有效正耗时才参与检测：阈值为均值加 3 倍样本标准差，而 n 个值中任何一个最多只能高出均值 (n-1)/√n 倍标准差（n=10 时为 2.85，n=11 时为 3.02），更小的分组无论某一步多慢都不会命中。所有分组都不足 11 个时返回 N/A（`applicable=false`，`not_applicable_code="too_few_timed_steps"`）；只有部分分组不足时，未检出异常的 `reason` 会写明未检测的步骤数。规则优先读取 `duration` 和 `group`，缺少对应键时再读取 `duration_seconds` 和 `type`。
 
 ### 5. RuleAgentTraceLoopDetection（重复工具交互）
 

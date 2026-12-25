@@ -670,7 +670,8 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
     """Detect abnormally slow steps using statistical outlier analysis.
 
     Input: content = JSON array of step objects with 'duration' or 'duration_seconds' field.
-    A step is flagged if its duration exceeds mean + 3*stddev.
+    A step is flagged if its duration exceeds mean + 3*stddev. In a group of fewer
+    than 11 timed steps no duration can, so such a group is not tested.
 
     Steps may declare a peer group via ``group`` (alias: ``type``); the outlier
     test then runs *within* each group. An agent trace is
@@ -704,8 +705,10 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
 
     _required_fields = [RequiredField.CONTENT]
 
-    #: Minimum samples in a group before its statistics mean anything.
-    _MIN_GROUP_SIZE = 3
+    #: Smallest group in which a step can exceed mean + 3*stddev. The step counts
+    #: towards both, so among n values none lies more than (n - 1) / sqrt(n)
+    #: standard deviations above the mean: 2.85 for n = 10, 3.02 for n = 11.
+    _MIN_GROUP_SIZE = 11
 
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:
@@ -715,7 +718,8 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
         result = EvalDetail(metric=cls.__name__)
 
         steps = cls._extract_steps(input_data.content)
-        stats = cls._group_stats(steps)
+        durations = cls._group_durations(steps)
+        stats = cls._group_stats(durations)
 
         # Iterate in original step order so the reported anomalies keep the
         # trace's own ordering rather than the grouping's.
@@ -730,7 +734,7 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
             result.label = [f"{cls.metric_type}.{cls.__name__}"]
             # Name the peer group only when there is more than one, so a reader
             # knows what an outlier was compared against.
-            multi_group = len(stats) > 1
+            multi_group = len(durations) > 1
             result.reason = []
             for step, group in anomalies[:5]:
                 label = f"{step['group']} " if multi_group and step["group"] else ""
@@ -747,10 +751,16 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
                     f"{checked} timed steps in {len(stats)} peer "
                     f"{'group' if len(stats) == 1 else 'groups'}, no outliers"
                 ]
+                untested = sum(len(v) for g, v in durations.items() if g not in stats)
+                if untested:
+                    result.reason[0] += (
+                        f"; {untested} more in smaller groups not tested "
+                        f"(needs {cls._MIN_GROUP_SIZE} per peer group)"
+                    )
             else:
                 # "Nothing stood out" and "there was nothing to compare" are
-                # different answers. A group needs a few samples before its
-                # statistics mean anything, and the second is not a pass.
+                # different answers. In a small group no step can reach the
+                # threshold, however slow it is, and that is not a pass.
                 result.applicable = False
                 # Structural — see the note on the criterion in
                 # RuleAgentTraceLoopDetection.eval.
@@ -765,13 +775,17 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
         return result
 
     @classmethod
-    def _group_stats(cls, steps: List[dict]) -> dict:
-        """Per-group mean/threshold, skipping groups with too few samples."""
+    def _group_durations(cls, steps: List[dict]) -> dict:
+        """Positive durations per peer group."""
         durations: dict = {}
         for step in steps:
             if step["duration"] is not None and step["duration"] > 0:
                 durations.setdefault(step["group"], []).append(step["duration"])
+        return durations
 
+    @classmethod
+    def _group_stats(cls, durations: dict) -> dict:
+        """Per-group mean/threshold, skipping groups with too few samples."""
         stats = {}
         for group, values in durations.items():
             if len(values) < cls._MIN_GROUP_SIZE:

@@ -85,9 +85,11 @@ def test_paper_added_field_type_validation(field, valid, invalid):
 
 def test_paper_labels_null_for_all_nonnullable_fields():
     nullable_fields = {
-        "access_xinghe_repository_is_broken", "access_xinghe_repository_page_cnt", "best_oa_location",
+        "access_xinghe_repository_content_length",
+        "access_xinghe_repository_is_broken", "access_xinghe_repository_obtain_timestamp",
+        "access_xinghe_repository_page_cnt", "best_oa_location",
         "citation_normalized_percentile", "cited_by_percentile_year", "doi", "fwci", "primary_location",
-        "publication_published_year",
+        "influential_citation_count", "publication_published_year",
     }
     model = rule_paper.RulePaperFieldValidation()
     result = model.eval(Data(**dict.fromkeys(model.field_validators)))
@@ -125,6 +127,7 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
 
 @pytest.mark.parametrize("field, value, error", [
     ("access_xinghe_repository_content_length", -1, "out_of_range"),
+    ("access_xinghe_repository_content_length", None, None),
     ("access_xinghe_repository_content_type", "application/pdf", None),
     ("access_xinghe_repository_content_type", "Application/PDF", None),
     ("access_xinghe_repository_content_type", "application/unsupported-example", "unsupported_value"),
@@ -141,6 +144,7 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_is_broken", 4, "unsupported_value"),
     ("access_xinghe_repository_is_broken", False, "wrong_type"),
     ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, None),
+    ("access_xinghe_repository_obtain_timestamp", None, None),
     ("access_xinghe_repository_obtain_timestamp", float("inf"), "out_of_range"),
     ("access_xinghe_repository_origin_url", "", None),
     ("access_xinghe_repository_origin_url", "paper.pdf", "invalid_url"),
@@ -148,6 +152,7 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_page_cnt", -1, "out_of_range"),
     ("citation_count", -1, "out_of_range"),
     ("influential_citation_count", -1, "out_of_range"),
+    ("influential_citation_count", None, None),
     ("reference_count", -1, "out_of_range"),
     ("fwci", None, None),
     ("fwci", -0.1, "out_of_range"),

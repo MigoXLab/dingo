@@ -490,7 +490,7 @@ def check_access_oa_url(access_oa_url: Any) -> ValidationResult:
 
 def check_access_xinghe_repository_content_length(access_xinghe_repository_content_length: Any) -> ValidationResult:
     if access_xinghe_repository_content_length is None:
-        return BaseFieldValidation._fail("null", "value is null")
+        return BaseFieldValidation._ok()
     if (
         not isinstance(access_xinghe_repository_content_length, int)
         or isinstance(access_xinghe_repository_content_length, bool)
@@ -550,7 +550,7 @@ def check_access_xinghe_repository_obtain_timestamp(
     access_xinghe_repository_obtain_timestamp: Any,
 ) -> ValidationResult:
     if access_xinghe_repository_obtain_timestamp is None:
-        return BaseFieldValidation._fail("null", "value is null")
+        return BaseFieldValidation._ok()
     if (
         not isinstance(access_xinghe_repository_obtain_timestamp, (int, float))
         or isinstance(access_xinghe_repository_obtain_timestamp, bool)
@@ -752,7 +752,7 @@ def check_indexed_in(indexed_in: Any) -> ValidationResult:
 
 def check_influential_citation_count(influential_citation_count: Any) -> ValidationResult:
     if influential_citation_count is None:
-        return BaseFieldValidation._fail("null", "value is null")
+        return BaseFieldValidation._ok()
     if not isinstance(influential_citation_count, int) or isinstance(influential_citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if influential_citation_count < 0:

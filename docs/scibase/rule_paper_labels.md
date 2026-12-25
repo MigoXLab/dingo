@@ -47,12 +47,12 @@
 | `access_xinghe_repository_model_version` | 6 |
 | `primary_location` | 5 |
 | `best_oa_location` | 4 |
-| `access_xinghe_repository_content_length` | 4 |
+| `access_xinghe_repository_content_length` | 3 |
 | `access_xinghe_repository_content_type` | 4 |
 | `access_xinghe_repository_file_format` | 4 |
 | `access_xinghe_repository_file_type` | 4 |
 | `access_xinghe_repository_is_broken` | 3 |
-| `access_xinghe_repository_obtain_timestamp` | 4 |
+| `access_xinghe_repository_obtain_timestamp` | 3 |
 | `access_xinghe_repository_origin_url` | 4 |
 | `access_xinghe_repository_page_cnt` | 3 |
 | `access_xinghe_repository_processed_path` | 4 |
@@ -66,7 +66,7 @@
 | `fwci` | 3 |
 | `identifiers` | 10 |
 | `indexed_in` | 3 |
-| `influential_citation_count` | 4 |
+| `influential_citation_count` | 3 |
 | `keywords` | 3 |
 | `primary_topic` | 3 |
 | `publication_publisher` | 3 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **464** |
+| **合计** | **461** |
 
 ## metadata_type
 
@@ -560,8 +560,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_content_length` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `wrong_type` | 字段类型错误 | 值允许为整数或 `null`，布尔值按类型错误处理。 |
 | `out_of_range` | 长度超出范围 | 文件长度小于 0。 |
 
 ## access_xinghe_repository_content_type
@@ -604,8 +603,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_obtain_timestamp` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为表示 Unix 秒的整数或浮点数，布尔值按类型错误处理。 |
+| `wrong_type` | 字段类型错误 | 值允许为 `null`，或表示 Unix 秒的整数或浮点数。布尔值按类型错误处理。 |
 | `out_of_range` | 时间戳不是有限数 | 浮点值为无穷大或 NaN。 |
 
 ## access_xinghe_repository_origin_url
@@ -749,8 +747,7 @@ DOI 值可以省略、为 `null` 或为 `""`。收录来源的对应规则见 [�
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `influential_citation_count` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `wrong_type` | 字段类型错误 | 值允许为整数或 `null`，布尔值按类型错误处理。 |
 | `out_of_range` | 高影响力被引次数超出范围 | 高影响力被引次数小于 0。 |
 
 ## keywords

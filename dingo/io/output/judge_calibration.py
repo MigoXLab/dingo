@@ -1,6 +1,7 @@
 """Summarize paired human and judge labels from a frozen review panel."""
 
 import json
+import math
 from collections import Counter
 from collections.abc import Iterable, Iterator
 
@@ -8,6 +9,7 @@ from dingo.io.output.eval_detail import QualityLabel
 
 HUMAN_LABELS = ("pass", "fail")
 JUDGE_LABELS = (*HUMAN_LABELS, "abstain", "error", "missing")
+Z_95 = 1.959963984540054  # two-sided 95% point of the standard normal distribution
 
 # Before these evaluators marked an execution_error, they saved their own failure as an
 # issue. The metric is part of the key because other evaluators can choose any label.
@@ -236,15 +238,32 @@ def _summary(counts: Counter) -> dict:
         "human_fail": sum(counts["fail", label] for label in JUDGE_LABELS),
         "scored": scored,
         "coverage_rate": scored / planned,
+        "coverage_rate_ci95": _wilson_interval(scored, planned),
         "abstained": counts["pass", "abstain"] + counts["fail", "abstain"],
         "errors": counts["pass", "error"] + counts["fail", "error"],
         "missing": counts["pass", "missing"] + counts["fail", "missing"],
         "agreed": agreed,
         "agreement_rate": agreed / scored if scored else None,
+        "agreement_rate_ci95": _wilson_interval(agreed, scored),
         "false_passes": false_passes,
         "scored_human_fail": scored_human_fail,
         "false_pass_rate": false_passes / scored_human_fail if scored_human_fail else None,
+        "false_pass_rate_ci95": _wilson_interval(false_passes, scored_human_fail),
         "false_fails": false_fails,
         "scored_human_pass": scored_human_pass,
         "false_fail_rate": false_fails / scored_human_pass if scored_human_pass else None,
+        "false_fail_rate_ci95": _wilson_interval(false_fails, scored_human_pass),
     }
+
+
+def _wilson_interval(count: int, total: int) -> list[float] | None:
+    """Return the 95% Wilson score interval for ``count`` out of ``total``, or None without cases."""
+    if not total:
+        return None
+    # The upper bound is the lower bound of the opposite outcome. This keeps 0 and 1 exact.
+    return [_wilson_lower(count, total), 1 - _wilson_lower(total - count, total)]
+
+
+def _wilson_lower(count: int, total: int) -> float:
+    margin = Z_95 * math.sqrt(count * (total - count) / total + Z_95 ** 2 / 4)
+    return (count + Z_95 ** 2 / 2 - margin) / (total + Z_95 ** 2)

@@ -243,6 +243,23 @@ class LLMRAGFaithfulness(BaseOpenAI):
         return messages
 
     @classmethod
+    def _read_verdicts(cls, statements, response: str) -> List[int]:
+        """返回每个陈述的 verdict（0 或 1）；有任何一个读不出来就抛出 ConvertJsonError。
+
+        把读不出来的 verdict 当成 0，等于替判官下了它没有下过的结论。
+        """
+        if not isinstance(statements, list):
+            raise ConvertJsonError(f"{cls.__name__} response has no statements list: {response[:500]}")
+        verdicts = []
+        for i, stmt in enumerate(statements, 1):
+            verdict = stmt.get("verdict") if isinstance(stmt, dict) else None
+            # true/false 与 1/0 相等，也会被接受
+            if verdict not in (0, 1, "0", "1"):
+                raise ConvertJsonError(f"{cls.__name__} statement {i} has no 0/1 verdict: {response[:500]}")
+            verdicts.append(int(verdict))
+        return verdicts
+
+    @classmethod
     def process_response(cls, response: str) -> EvalDetail:
         """
         处理LLM响应
@@ -269,20 +286,31 @@ class LLMRAGFaithfulness(BaseOpenAI):
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
 
         # 解析响应
-        score = response_json.get("score", 0)
-        statements = response_json.get("statements", [])
+        statements = response_json.get("statements")
+        verdicts = cls._read_verdicts(statements, response)
 
         # 生成评估理由
-        faithful_count = sum(1 for stmt in statements if stmt.get("verdict", 0) == 1)
-        total_count = len(statements)
+        faithful_count = sum(verdicts)
+        total_count = len(verdicts)
 
         if total_count > 0:
+            # 分数由 verdict 计算：(忠实陈述数 / 总陈述数) × 10；判官自己写的 score 只用来核对
+            reported = response_json.get("score")
+            score = faithful_count * 10 / total_count
+            # 0.1 的容差放过正常的四舍五入，例如 2/3 写成 6.67 或 6.7
+            if isinstance(reported, (int, float)) and not score - 0.1 <= reported <= score + 0.1:
+                log.warning(
+                    f"{cls.__name__} score {reported} disagrees with the verdicts "
+                    f"({faithful_count}/{total_count}); scoring from the verdicts"
+                )
             reason = f"共提取{total_count}个陈述，其中{faithful_count}个忠实于上下文，{total_count - faithful_count}个不忠实于上下文。"
             # 添加每个陈述的详细信息
-            for i, stmt in enumerate(statements, 1):
-                status = "忠实" if stmt.get("verdict", 0) == 1 else "不忠实"
+            for i, (stmt, verdict) in enumerate(zip(statements, verdicts), 1):
+                status = "忠实" if verdict == 1 else "不忠实"
                 reason += f"\n{i}. [{status}] {stmt.get('statement', '')}\n   理由: {stmt.get('reason', '')}"
         else:
+            # 0/0 没有定义，沿用判官给出的 score（缺失时为 0）
+            score = response_json.get("score", 0)
             reason = "未提取到任何陈述"
 
         result = EvalDetail(metric=cls.__name__)

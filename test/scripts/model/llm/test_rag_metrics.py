@@ -12,15 +12,117 @@ RAG 评估指标测试
 pytest test/scripts/model/llm/test_rag_metrics.py -v
 """
 
+import json
+from fractions import Fraction
+from itertools import product
 from unittest.mock import patch
 
 import pytest
 
+from dingo.config.input_args import EvaluatorLLMArgs
 from dingo.io import Data
+from dingo.model.llm.rag import llm_rag_faithfulness as faithfulness_module
 from dingo.model.llm.rag.llm_rag_context_precision import LLMRAGContextPrecision
 from dingo.model.llm.rag.llm_rag_context_recall import LLMRAGContextRecall
 from dingo.model.llm.rag.llm_rag_context_relevancy import LLMRAGContextRelevancy
 from dingo.model.llm.rag.llm_rag_faithfulness import LLMRAGFaithfulness
+from dingo.utils.exception import ConvertJsonError
+
+
+def _faithfulness_reply(verdicts, **fields):
+    statements = [{"statement": f"陈述{i}", "reason": "理由", "verdict": v} for i, v in enumerate(verdicts, 1)]
+    return json.dumps({"statements": statements, **fields}, ensure_ascii=False)
+
+
+# 判官没有按格式给出每个陈述的 0/1 结论
+UNREADABLE_FAITHFULNESS_REPLIES = {
+    "no_statements_key": '{"score": 8}',
+    "statements_null": '{"statements": null, "score": 8}',
+    "statements_object": '{"statements": {"verdict": 1}, "score": 8}',
+    "statement_is_text": '{"statements": ["陈述1"], "score": 8}',
+    "verdict_missing": '{"statements": [{"statement": "陈述1", "reason": "理由"}], "score": 8}',
+    "verdict_null": _faithfulness_reply([1, None], score=8),
+    "verdict_2": _faithfulness_reply([1, 2], score=8),
+    "verdict_half": _faithfulness_reply([1, 0.5], score=8),
+    "verdict_text": _faithfulness_reply([1, "yes"], score=8),
+    "verdict_list": _faithfulness_reply([1, [1]], score=8),
+}
+
+
+class TestFaithfulnessScoreFromVerdicts:
+    """分数由 verdict 计算，不采用判官自己写的总分"""
+
+    @pytest.mark.parametrize("verdicts, reported, expected, failed", [
+        ([1, 0, 0], 8, 3.33, True),
+        ([1, 1, 1], 2, 10, False),
+        ([1, 0], 0, 5, False),  # 刚好达到默认阈值 5
+        ([0, 0], 10, 0, True),
+    ])
+    def test_verdicts_win_over_the_reported_score(self, verdicts, reported, expected, failed):
+        result = LLMRAGFaithfulness.process_response(_faithfulness_reply(verdicts, score=reported))
+
+        assert result.score == pytest.approx(expected, abs=0.005)
+        assert result.status is failed
+        assert f"分数: {expected:.2f}/10" in result.reason[0]
+        assert f"共提取{len(verdicts)}个陈述，其中{sum(verdicts)}个忠实于上下文" in result.reason[0]
+
+    @pytest.mark.parametrize("fields", [{}, {"score": None}, {"score": "abc"}, {"score": float("nan")}])
+    def test_the_reported_score_is_not_needed(self, fields):
+        result = LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 1], **fields))
+
+        assert result.score == 10
+        assert result.status is False
+
+    def test_every_combination_of_up_to_six_verdicts(self):
+        for size in range(1, 7):
+            for verdicts in product((0, 1), repeat=size):
+                result = LLMRAGFaithfulness.process_response(_faithfulness_reply(verdicts, score=7))
+
+                exact = Fraction(verdicts.count(1), size) * 10
+                assert result.score == pytest.approx(float(exact)), verdicts
+                assert result.status is (exact < 5), verdicts
+
+    def test_configured_threshold_uses_the_counted_score(self, monkeypatch):
+        monkeypatch.setattr(LLMRAGFaithfulness, "dynamic_config", EvaluatorLLMArgs(threshold=7))
+
+        assert LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0], score=9)).status is True
+        assert LLMRAGFaithfulness.process_response(_faithfulness_reply([1] * 7 + [0] * 3, score=1)).status is False
+
+    @pytest.mark.parametrize("yes, no", [("1", "0"), (True, False), (1.0, 0.0)])
+    def test_unambiguous_verdict_spellings(self, yes, no):
+        result = LLMRAGFaithfulness.process_response(_faithfulness_reply([yes, no, no, no], score=9))
+
+        assert result.score == 2.5
+        assert "1. [忠实]" in result.reason[0]
+        assert "2. [不忠实]" in result.reason[0]
+
+    @pytest.mark.parametrize("response", UNREADABLE_FAITHFULNESS_REPLIES.values(), ids=UNREADABLE_FAITHFULNESS_REPLIES.keys())
+    def test_unreadable_verdicts_are_an_execution_error(self, monkeypatch, response):
+        with pytest.raises(ConvertJsonError):
+            LLMRAGFaithfulness.process_response(response)
+
+        calls = []
+        monkeypatch.setattr(LLMRAGFaithfulness, "send_messages", classmethod(lambda cls, messages: calls.append(messages) or response))
+        monkeypatch.setattr(LLMRAGFaithfulness, "client", object())
+        result = LLMRAGFaithfulness.eval(Data(data_id="t", prompt="问题", content="答案", context=["上下文"]))
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
+        assert result.score is None
+        assert result.effective_verdict == "n/a"
+        assert len(calls) == 1  # 格式错误不重试
+
+    def test_only_a_real_disagreement_is_logged(self, monkeypatch):
+        warnings = []
+        monkeypatch.setattr(faithfulness_module.log, "warning", lambda msg, *a, **k: warnings.append(msg))
+
+        for reported in (6.67, 6.7, 6.6):  # 2/3 的常见舍入写法
+            LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0], score=reported))
+        LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0]))
+        assert warnings == []
+
+        LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 0, 0], score=8))
+        assert len(warnings) == 1
+        assert "score 8" in warnings[0] and "1/3" in warnings[0]
 
 
 class TestFaithfulness:
@@ -37,7 +139,7 @@ class TestFaithfulness:
 
         result = LLMRAGFaithfulness.process_response(response)
 
-        assert result.score == 9
+        assert result.score == 10  # 1/1 * 10，不采用判官写的 9
         assert result.status is False  # False = good/pass
         assert any("QUALITY_GOOD" in label for label in result.label)
         assert any("FAITHFULNESS_PASS" in label for label in result.label)
@@ -54,7 +156,7 @@ class TestFaithfulness:
 
         result = LLMRAGFaithfulness.process_response(response)
 
-        assert result.score == 3
+        assert result.score == 0  # 0/1 * 10，不采用判官写的 3
         assert result.status is True  # True = bad/fail
         assert any("QUALITY_BAD" in label for label in result.label)
         assert result.metric == "LLMRAGFaithfulness"
@@ -70,7 +172,7 @@ class TestFaithfulness:
 
         result = LLMRAGFaithfulness.process_response(response)
 
-        assert result.score == 8
+        assert result.score == 10  # 1/1 * 10，不采用判官写的 8
         assert result.status is False  # False = good/pass
 
     def test_process_response_no_statements(self):
@@ -222,7 +324,7 @@ class TestIntegration:
 
         result = LLMRAGFaithfulness.eval(data)
 
-        assert result.score == 8
+        assert result.score == 10  # 1/1 * 10，不采用判官写的 8
         assert result.status is False  # False = good/pass
         assert mock_send_messages.called
 

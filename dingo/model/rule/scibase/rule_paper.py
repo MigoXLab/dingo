@@ -24,6 +24,7 @@ with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encodin
 _MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
 # The field definitions also name html and ogg, which lack libmagic extension annotations.
 _FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
+_MISSING = object()
 
 
 def _check_url(value: str) -> bool:
@@ -74,12 +75,14 @@ def check_author(author: Any) -> ValidationResult:
     """Allow a paper with no authors and reuse the checks for author entries."""
     if isinstance(author, list) and not author:
         return BaseFieldValidation._ok()
-    return _check_shared_author(author)
+    return _check_shared_author(author, label_nulls=True)
 
 
 def check_resources(resources: Any) -> ValidationResult:
     """Validate resource objects and their required fields and relationships."""
     def _check_resource_name(resource_name: Any) -> ValidationResult:
+        if resource_name is None:
+            return BaseFieldValidation._fail("resource_name.null", "resource_name is null")
         if not isinstance(resource_name, str):
             return BaseFieldValidation._fail("resource_name.wrong_type", "resource_name must be a string")
         if not resource_name.strip():
@@ -87,6 +90,8 @@ def check_resources(resources: Any) -> ValidationResult:
         return BaseFieldValidation._ok()
 
     def _check_resource_path(resource_path: Any, resource_download_status: Any) -> ValidationResult:
+        if resource_path is None:
+            return BaseFieldValidation._fail("resource_path.null", "resource_path is null")
         if not isinstance(resource_path, str):
             return BaseFieldValidation._fail("resource_path.wrong_type", "resource_path must be a string")
         if resource_download_status in ("downloaded", "partial") and not resource_path.strip():
@@ -100,6 +105,8 @@ def check_resources(resources: Any) -> ValidationResult:
         return BaseFieldValidation._ok()
 
     def _check_resource_download_status(resource_download_status: Any) -> ValidationResult:
+        if resource_download_status is None:
+            return BaseFieldValidation._fail("resource_download_status.null", "resource_download_status is null")
         if not isinstance(resource_download_status, str):
             return BaseFieldValidation._fail("resource_download_status.wrong_type", "resource_download_status must be a string")
         if not resource_download_status.strip():
@@ -115,10 +122,15 @@ def check_resources(resources: Any) -> ValidationResult:
         return bool(labels), labels, detail_reasons
 
     def _check_resource_type(resource_type: Any) -> ValidationResult:
-        if not isinstance(resource_type, list) or not all(isinstance(entry, str) for entry in resource_type):
-            return BaseFieldValidation._fail(
-                "resource_type.wrong_type", "resource_type must be a list of strings",
-            )
+        if resource_type is None:
+            return BaseFieldValidation._fail("resource_type.null", "resource_type is null")
+        if not isinstance(resource_type, list):
+            return BaseFieldValidation._fail("resource_type.wrong_type", "resource_type must be a list of strings")
+        for idx, entry in enumerate(resource_type):
+            if entry is None:
+                return BaseFieldValidation._fail("resource_type.null", f"resource_type[{idx}] is null")
+            if not isinstance(entry, str):
+                return BaseFieldValidation._fail("resource_type.wrong_type", "resource_type must be a list of strings")
         if not resource_type:
             return BaseFieldValidation._fail(
                 "resource_type.empty", "resource_type must not be empty",
@@ -157,6 +169,10 @@ def check_resources(resources: Any) -> ValidationResult:
     error_labels: list[str] = []
     reasons: list[str] = []
     for idx, item in enumerate(resources):
+        if item is None:
+            error_labels.append("null")
+            reasons.append(f"item[{idx}] is null")
+            continue
         if not isinstance(item, dict):
             error_labels.append("wrong_type")
             reasons.append(f"item[{idx}] must be an object")
@@ -168,7 +184,9 @@ def check_resources(resources: Any) -> ValidationResult:
                 continue
             value = item[key]
             if key in ("resource_original_url", "resource_download_url"):
-                if not isinstance(value, str):
+                if value is None:
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
+                elif not isinstance(value, str):
                     invalid, labels, detail_reasons = BaseFieldValidation._fail(
                         f"{key}.wrong_type", f"{key} must be a string",
                     )
@@ -265,18 +283,32 @@ def check_locations(locations: Any) -> ValidationResult:
                 reasons.append(f"source missing key '{key}'")
                 continue
             value = source[key]
-            if value is None and key in nullable_keys:
+            if value is None:
+                if key not in nullable_keys:
+                    labels.append(f"source.{key}.null")
+                    reasons.append(f"source.{key} is null")
                 continue
             if expected_type is bool and isinstance(value, int) and value in (0, 1):
                 continue
-            if not isinstance(value, expected_type) or (
-                expected_type is list and not all(isinstance(entry, str) for entry in value)
-            ):
+            if not isinstance(value, expected_type):
                 labels.append(f"source.{key}.wrong_type")
                 reasons.append(f"source.{key} must be {type_names[expected_type]}")
+                continue
+            if expected_type is list:
+                for idx, entry in enumerate(value):
+                    if entry is None:
+                        labels.append(f"source.{key}.null")
+                        reasons.append(f"source.{key}[{idx}] is null")
+                        break
+                    if not isinstance(entry, str):
+                        labels.append(f"source.{key}.wrong_type")
+                        reasons.append(f"source.{key} must be a list of strings")
+                        break
         return bool(labels), labels, reasons
 
     def _check_meta_db_name(meta_db_name: Any) -> ValidationResult:
+        if meta_db_name is None:
+            return BaseFieldValidation._fail("meta_db_name.null", "meta_db_name is null")
         if not isinstance(meta_db_name, str):
             return BaseFieldValidation._fail("meta_db_name.wrong_type", "meta_db_name must be a string")
         if not meta_db_name.strip():
@@ -354,6 +386,10 @@ def check_locations(locations: Any) -> ValidationResult:
     error_labels: list[str] = []
     reasons: list[str] = []
     for idx, item in enumerate(locations):
+        if item is None:
+            error_labels.append("null")
+            reasons.append(f"item[{idx}] is null")
+            continue
         if not isinstance(item, dict):
             error_labels.append("wrong_type")
             reasons.append(f"item[{idx}] must be an object")
@@ -373,7 +409,9 @@ def check_locations(locations: Any) -> ValidationResult:
                 invalid, labels, detail_reasons = _check_is_oa(item[key])
             elif key in url_keys:
                 value = item[key]
-                if not isinstance(value, str):
+                if value is None:
+                    invalid, labels, detail_reasons = BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
+                elif not isinstance(value, str):
                     invalid, labels, detail_reasons = BaseFieldValidation._fail(
                         f"{key}.wrong_type", f"{key} must be a string",
                     )
@@ -455,6 +493,8 @@ def check_access_oa_url(access_oa_url: Any) -> ValidationResult:
 
 
 def check_access_xinghe_repository_content_length(access_xinghe_repository_content_length: Any) -> ValidationResult:
+    if access_xinghe_repository_content_length is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if (
         not isinstance(access_xinghe_repository_content_length, int)
         or isinstance(access_xinghe_repository_content_length, bool)
@@ -466,6 +506,8 @@ def check_access_xinghe_repository_content_length(access_xinghe_repository_conte
 
 
 def check_access_xinghe_repository_content_type(access_xinghe_repository_content_type: Any) -> ValidationResult:
+    if access_xinghe_repository_content_type is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_content_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     if access_xinghe_repository_content_type.lower() not in _MIME_TYPES:
@@ -474,6 +516,8 @@ def check_access_xinghe_repository_content_type(access_xinghe_repository_content
 
 
 def check_access_xinghe_repository_file_format(access_xinghe_repository_file_format: Any) -> ValidationResult:
+    if access_xinghe_repository_file_format is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_file_format, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     if access_xinghe_repository_file_format.lower() not in _FILE_FORMATS:
@@ -482,6 +526,8 @@ def check_access_xinghe_repository_file_format(access_xinghe_repository_file_for
 
 
 def check_access_xinghe_repository_file_type(access_xinghe_repository_file_type: Any) -> ValidationResult:
+    if access_xinghe_repository_file_type is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_file_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     if access_xinghe_repository_file_type not in {"paper", "ebook", "textbook", "patent", "report", "other"}:
@@ -507,6 +553,8 @@ def check_access_xinghe_repository_is_broken(access_xinghe_repository_is_broken:
 def check_access_xinghe_repository_obtain_timestamp(
     access_xinghe_repository_obtain_timestamp: Any,
 ) -> ValidationResult:
+    if access_xinghe_repository_obtain_timestamp is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if (
         not isinstance(access_xinghe_repository_obtain_timestamp, (int, float))
         or isinstance(access_xinghe_repository_obtain_timestamp, bool)
@@ -521,6 +569,8 @@ def check_access_xinghe_repository_obtain_timestamp(
 
 
 def check_access_xinghe_repository_origin_url(access_xinghe_repository_origin_url: Any) -> ValidationResult:
+    if access_xinghe_repository_origin_url is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_origin_url, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     if access_xinghe_repository_origin_url and not _check_url(access_xinghe_repository_origin_url):
@@ -544,6 +594,8 @@ def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: A
 def check_access_xinghe_repository_processed_path(
     access_xinghe_repository_processed_path: Any, access_xinghe_repository_process_status: Any = None,
 ) -> ValidationResult:
+    if access_xinghe_repository_processed_path is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(access_xinghe_repository_processed_path, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     status = access_xinghe_repository_process_status
@@ -554,6 +606,8 @@ def check_access_xinghe_repository_processed_path(
 
 
 def check_citation_count(citation_count: Any) -> ValidationResult:
+    if citation_count is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(citation_count, int) or isinstance(citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if citation_count < 0:
@@ -568,12 +622,19 @@ def check_citation_normalized_percentile(citation_normalized_percentile: Any) ->
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
     if "value" in citation_normalized_percentile:
         value = citation_normalized_percentile["value"]
+        if value is None:
+            return BaseFieldValidation._fail("value.null", "percentile value is null")
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
         if not 0 <= value <= 1:
             return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
     for key in ("is_in_top_1_percent", "is_in_top_10_percent"):
-        if key in citation_normalized_percentile and not isinstance(citation_normalized_percentile[key], bool):
+        if key not in citation_normalized_percentile:
+            continue
+        value = citation_normalized_percentile[key]
+        if value is None:
+            return BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
+        if not isinstance(value, bool):
             return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be a boolean")
     return BaseFieldValidation._ok()
 
@@ -587,6 +648,8 @@ def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationR
         if key not in cited_by_percentile_year:
             continue
         value = cited_by_percentile_year[key]
+        if value is None:
+            return BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be numeric")
         if not 0 <= value <= 100:
@@ -599,26 +662,49 @@ def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationR
 
 
 def check_classifications(classifications: Any) -> ValidationResult:
+    if classifications is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(classifications, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
     return BaseFieldValidation._ok()
 
 
 def check_concepts(concepts: Any) -> ValidationResult:
-    if not isinstance(concepts, list) or not all(isinstance(item, dict) for item in concepts):
+    if concepts is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(concepts, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    for idx, item in enumerate(concepts):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, dict):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
     return BaseFieldValidation._ok()
 
 
 def check_fields_of_study(fields_of_study: Any) -> ValidationResult:
-    if not isinstance(fields_of_study, list) or not all(isinstance(item, dict) for item in fields_of_study):
+    if fields_of_study is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(fields_of_study, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    for idx, item in enumerate(fields_of_study):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, dict):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
     return BaseFieldValidation._ok()
 
 
 def check_funding_information(funding_information: Any) -> ValidationResult:
-    if not isinstance(funding_information, list) or not all(isinstance(item, str) for item in funding_information):
+    if funding_information is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(funding_information, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    for idx, item in enumerate(funding_information):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
     return BaseFieldValidation._ok()
 
 
@@ -637,6 +723,8 @@ def check_fwci(fwci: Any) -> ValidationResult:
 
 
 def check_identifiers(identifiers: Any, indexed_in: Any = None) -> ValidationResult:
+    if identifiers is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(identifiers, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
     if any(isinstance(key, str) and key.strip().casefold() == "doi" and key != "doi" for key in identifiers):
@@ -654,12 +742,21 @@ def check_identifiers(identifiers: Any, indexed_in: Any = None) -> ValidationRes
 
 
 def check_indexed_in(indexed_in: Any) -> ValidationResult:
-    if not isinstance(indexed_in, list) or not all(isinstance(item, str) for item in indexed_in):
+    if indexed_in is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(indexed_in, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    for idx, item in enumerate(indexed_in):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
     return BaseFieldValidation._ok()
 
 
 def check_influential_citation_count(influential_citation_count: Any) -> ValidationResult:
+    if influential_citation_count is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(influential_citation_count, int) or isinstance(influential_citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if influential_citation_count < 0:
@@ -668,33 +765,50 @@ def check_influential_citation_count(influential_citation_count: Any) -> Validat
 
 
 def check_keywords(keywords: Any) -> ValidationResult:
-    if not isinstance(keywords, list) or not all(isinstance(item, str) for item in keywords):
+    if keywords is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(keywords, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    for idx, item in enumerate(keywords):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
     return BaseFieldValidation._ok()
 
 
 def check_primary_topic(primary_topic: Any) -> ValidationResult:
+    if primary_topic is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(primary_topic, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
     return BaseFieldValidation._ok()
 
 
 def check_publication_publisher(publication_publisher: Any) -> ValidationResult:
-    if (
-        not isinstance(publication_publisher, list)
-        or not all(isinstance(item, str) for item in publication_publisher)
-    ):
+    if publication_publisher is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(publication_publisher, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    for idx, item in enumerate(publication_publisher):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
     return BaseFieldValidation._ok()
 
 
 def check_publication_venue_type(publication_venue_type: Any) -> ValidationResult:
+    if publication_venue_type is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(publication_venue_type, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     return BaseFieldValidation._ok()
 
 
 def check_reference_count(reference_count: Any) -> ValidationResult:
+    if reference_count is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(reference_count, int) or isinstance(reference_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if reference_count < 0:
@@ -703,18 +817,34 @@ def check_reference_count(reference_count: Any) -> ValidationResult:
 
 
 def check_s2fieldsofstudy(s2fieldsofstudy: Any) -> ValidationResult:
-    if not isinstance(s2fieldsofstudy, list) or not all(isinstance(item, dict) for item in s2fieldsofstudy):
+    if s2fieldsofstudy is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(s2fieldsofstudy, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    for idx, item in enumerate(s2fieldsofstudy):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, dict):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
     return BaseFieldValidation._ok()
 
 
 def check_topics(topics: Any) -> ValidationResult:
-    if not isinstance(topics, list) or not all(isinstance(item, dict) for item in topics):
+    if topics is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(topics, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
+    for idx, item in enumerate(topics):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, dict):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of objects")
     return BaseFieldValidation._ok()
 
 
 def check_track_id(track_id: Any) -> ValidationResult:
+    if track_id is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(track_id, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     try:
@@ -727,14 +857,23 @@ def check_track_id(track_id: Any) -> ValidationResult:
 
 
 def check_type(paper_type: Any) -> ValidationResult:
-    if not isinstance(paper_type, list) or not all(isinstance(item, str) for item in paper_type):
+    if paper_type is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(paper_type, list):
         return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
+    for idx, item in enumerate(paper_type):
+        if item is None:
+            return BaseFieldValidation._fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return BaseFieldValidation._fail("wrong_type", "value must be a list of strings")
     if any(item != item.lower() for item in paper_type):
         return BaseFieldValidation._fail("not_lowercase", "type elements must be lowercase")
     return BaseFieldValidation._ok()
 
 
 def check_unique_id(unique_id: Any) -> ValidationResult:
+    if unique_id is None:
+        return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(unique_id, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     return BaseFieldValidation._ok()
@@ -779,7 +918,9 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "publication_published_year": lambda record: check_publication_published_year(
             record.get("publication_published_year")
         ),
-        "publication_venue_issn": lambda record: check_publication_venue_issn(record.get("publication_venue_issn")),
+        "publication_venue_issn": lambda record: check_publication_venue_issn(
+            record.get("publication_venue_issn"), label_nulls=True,
+        ),
         "publication_venue_biblio_volume": lambda record: check_publication_venue_biblio_volume(
             record.get("publication_venue_biblio_volume")
         ),
@@ -793,28 +934,32 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("publication_venue_name_unified"),
             record.get("publication_venue_name"),
         ),
-        "references": lambda record: check_references(record.get("references")),
-        "related_works": lambda record: check_related_works(record.get("related_works")),
-        "citations": lambda record: check_citations(record.get("citations")),
+        "references": lambda record: check_references(record.get("references"), label_nulls=True),
+        "related_works": lambda record: check_related_works(record.get("related_works"), label_nulls=True),
+        "citations": lambda record: check_citations(record.get("citations"), label_nulls=True),
         "cited_by_api_url": lambda record: check_cited_by_api_url(record.get("cited_by_api_url")),
         "access_xinghe_repository_sha256": lambda record: check_access_xinghe_repository_sha256(
             record.get("access_xinghe_repository_sha256"),
-            record.get("access_xinghe_repository_has_fulltext"),
+            record.get("access_xinghe_repository_has_fulltext", _MISSING),
+            label_nulls=True,
         ),
         "access_xinghe_repository_origin_path": lambda record: check_access_xinghe_repository_origin_path(
             record.get("access_xinghe_repository_origin_path"),
-            record.get("access_xinghe_repository_has_fulltext"),
+            record.get("access_xinghe_repository_has_fulltext", _MISSING),
+            label_nulls=True,
         ),
         "access_xinghe_repository_model_name": lambda record: check_access_xinghe_repository_model_name(
             record.get("access_xinghe_repository_model_name"),
             record.get("access_xinghe_repository_process_status"),
+            label_nulls=True,
         ),
         "access_xinghe_repository_model_version": lambda record: check_access_xinghe_repository_model_version(
             record.get("access_xinghe_repository_model_version"),
             record.get("access_xinghe_repository_model_name"),
             record.get("access_xinghe_repository_process_status"),
+            label_nulls=True,
         ),
-        "primary_location": lambda record: check_primary_location(record.get("primary_location")),
+        "primary_location": lambda record: check_primary_location(record.get("primary_location"), label_nulls=True),
         "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location")),
         "access_xinghe_repository_content_length": lambda record: check_access_xinghe_repository_content_length(
             record.get("access_xinghe_repository_content_length"),

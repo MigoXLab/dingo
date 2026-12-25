@@ -1218,7 +1218,7 @@ def check_language(language: Any) -> ValidationResult:
     return _ok()
 
 
-def check_author(author: Any, *, strip_orcid: bool = True) -> ValidationResult:
+def check_author(author: Any, *, strip_orcid: bool = True, label_nulls: bool = False) -> ValidationResult:
     if author is None:
         return _fail("null", "value is null")
     if not isinstance(author, list):
@@ -1230,6 +1230,8 @@ def check_author(author: Any, *, strip_orcid: bool = True) -> ValidationResult:
     error_labels: List[str] = []
     reasons: List[str] = []
     for idx, item in enumerate(author):
+        if label_nulls and item is None:
+            return _fail("null", f"item[{idx}] is null")
         if not isinstance(item, dict):
             return _fail("wrong_type", f"item[{idx}] must be an object")
         if set(item.keys()) != {"name", "orcid"}:
@@ -1237,8 +1239,12 @@ def check_author(author: Any, *, strip_orcid: bool = True) -> ValidationResult:
         name = item.get("name")
         orcid = item.get("orcid")
         if not isinstance(name, str):
+            if label_nulls and name is None:
+                return _fail("null", f"item[{idx}].name is null")
             return _fail("wrong_type", f"item[{idx}].name must be a string")
         if not isinstance(orcid, str):
+            if label_nulls and orcid is None:
+                return _fail("null", f"item[{idx}].orcid is null")
             return _fail("wrong_type", f"item[{idx}].orcid must be a string")
 
         name_trim = name.strip()
@@ -1318,7 +1324,7 @@ def check_locations(locations: Any) -> ValidationResult:
     return _ok()
 
 
-def check_primary_location(primary_location: Any) -> ValidationResult:
+def check_primary_location(primary_location: Any, *, label_nulls: bool = False) -> ValidationResult:
     if primary_location is None:
         return _ok()
     if not isinstance(primary_location, dict):
@@ -1333,6 +1339,8 @@ def check_primary_location(primary_location: Any) -> ValidationResult:
         if key not in primary_location:
             return _fail("missing_key", f"missing key '{key}'")
     source = primary_location["source"]
+    if label_nulls and source is None:
+        return _fail("source.null", "source is null")
     if not isinstance(source, dict):
         return _fail("wrong_type", "source must be an object")
     for key in (
@@ -1480,13 +1488,16 @@ def check_publication_published_year(publication_published_year: Any) -> Validat
     return _ok()
 
 
-def check_publication_venue_issn(publication_venue_issn: Any) -> ValidationResult:
+def check_publication_venue_issn(publication_venue_issn: Any, *, label_nulls: bool = False) -> ValidationResult:
     if publication_venue_issn is None:
         return _fail("null", "value is null")
-    if not (isinstance(publication_venue_issn, list) and all(isinstance(x, str) for x in publication_venue_issn)):
+    if not isinstance(publication_venue_issn, list):
         return _fail("wrong_type", "value must be a list of strings")
-    if len(publication_venue_issn) == 0:
-        return _ok()
+    for idx, item in enumerate(publication_venue_issn):
+        if label_nulls and item is None:
+            return _fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return _fail("wrong_type", "value must be a list of strings")
     for idx, item in enumerate(publication_venue_issn):
         if not _valid_issn(item):
             return _fail("invalid_format", f"item[{idx}] is not a valid ISSN")
@@ -1597,7 +1608,7 @@ def check_grade(grade: Any, grade_class: Any) -> ValidationResult:
     return _ok()
 
 
-def _check_id_type_id_title_items(items: Any) -> ValidationResult:
+def _check_id_type_id_title_items(items: Any, *, label_nulls: bool) -> ValidationResult:
     if items is None:
         return _fail("null", "value is null")
     if not isinstance(items, list):
@@ -1606,6 +1617,8 @@ def _check_id_type_id_title_items(items: Any) -> ValidationResult:
         return _ok()
     required_keys = {"id_type", "id", "title"}
     for idx, item in enumerate(items):
+        if label_nulls and item is None:
+            return _fail("null", f"item[{idx}] is null")
         if not isinstance(item, dict):
             return _fail("wrong_type", f"item[{idx}] must be an object")
         if set(item.keys()) != required_keys:
@@ -1635,16 +1648,16 @@ def _check_id_type_id_title_items(items: Any) -> ValidationResult:
     return _ok()
 
 
-def check_references(references: Any) -> ValidationResult:
-    return _check_id_type_id_title_items(references)
+def check_references(references: Any, *, label_nulls: bool = False) -> ValidationResult:
+    return _check_id_type_id_title_items(references, label_nulls=label_nulls)
 
 
-def check_related_works(related_works: Any) -> ValidationResult:
-    return _check_id_type_id_title_items(related_works)
+def check_related_works(related_works: Any, *, label_nulls: bool = False) -> ValidationResult:
+    return _check_id_type_id_title_items(related_works, label_nulls=label_nulls)
 
 
-def check_citations(citations: Any) -> ValidationResult:
-    return _check_id_type_id_title_items(citations)
+def check_citations(citations: Any, *, label_nulls: bool = False) -> ValidationResult:
+    return _check_id_type_id_title_items(citations, label_nulls=label_nulls)
 
 
 def check_supplementary_material(supplementary_material: Any) -> ValidationResult:
@@ -1687,10 +1700,13 @@ def check_cited_by_api_url(cited_by_api_url: Any) -> ValidationResult:
 
 
 def check_access_xinghe_repository_sha256(
-    access_xinghe_repository_sha256: Any, access_xinghe_repository_has_fulltext: Any
+    access_xinghe_repository_sha256: Any, access_xinghe_repository_has_fulltext: Any,
+    *, label_nulls: bool = False,
 ) -> ValidationResult:
     if access_xinghe_repository_sha256 is None:
         return _fail("null", "value is null")
+    if label_nulls and access_xinghe_repository_has_fulltext is None:
+        return _fail("null", "access_xinghe_repository_has_fulltext is null")
     if not isinstance(access_xinghe_repository_has_fulltext, bool):
         return _fail("wrong_type", "access_xinghe_repository_has_fulltext must be boolean")
     has_fulltext = access_xinghe_repository_has_fulltext
@@ -1700,11 +1716,13 @@ def check_access_xinghe_repository_sha256(
         if access_xinghe_repository_sha256 == "":
             return _fail("required", "value is required when access_xinghe_repository_has_fulltext=true")
         return _ok()
-    if not (
-        isinstance(access_xinghe_repository_sha256, list)
-        and all(isinstance(x, str) for x in access_xinghe_repository_sha256)
-    ):
+    if not isinstance(access_xinghe_repository_sha256, list):
         return _fail("wrong_type", "value must be a string or list of strings")
+    for idx, item in enumerate(access_xinghe_repository_sha256):
+        if label_nulls and item is None:
+            return _fail("null", f"item[{idx}] is null")
+        if not isinstance(item, str):
+            return _fail("wrong_type", "value must be a string or list of strings")
     if not has_fulltext:
         return _ok()
     if len(access_xinghe_repository_sha256) == 0:
@@ -1713,10 +1731,15 @@ def check_access_xinghe_repository_sha256(
 
 
 def check_access_xinghe_repository_origin_path(
-    access_xinghe_repository_origin_path: Any, access_xinghe_repository_has_fulltext: Any
+    access_xinghe_repository_origin_path: Any, access_xinghe_repository_has_fulltext: Any,
+    *, label_nulls: bool = False,
 ) -> ValidationResult:
+    if label_nulls and access_xinghe_repository_origin_path is None:
+        return _fail("null", "value is null")
     if not isinstance(access_xinghe_repository_origin_path, str):
         return _fail("wrong_type", "value must be a string")
+    if label_nulls and access_xinghe_repository_has_fulltext is None:
+        return _fail("null", "access_xinghe_repository_has_fulltext is null")
     if not isinstance(access_xinghe_repository_has_fulltext, bool):
         return _fail("wrong_type", "access_xinghe_repository_has_fulltext must be boolean")
     if not access_xinghe_repository_has_fulltext:
@@ -1727,8 +1750,11 @@ def check_access_xinghe_repository_origin_path(
 
 
 def check_access_xinghe_repository_model_name(
-    access_xinghe_repository_model_name: Any, access_xinghe_repository_process_status: Any
+    access_xinghe_repository_model_name: Any, access_xinghe_repository_process_status: Any,
+    *, label_nulls: bool = False,
 ) -> ValidationResult:
+    if label_nulls and access_xinghe_repository_model_name is None:
+        return _fail("null", "value is null")
     if not isinstance(access_xinghe_repository_model_name, str):
         return _fail("wrong_type", "value must be a string")
     if access_xinghe_repository_model_name == "":
@@ -1744,7 +1770,10 @@ def check_access_xinghe_repository_model_version(
     access_xinghe_repository_model_version: Any,
     access_xinghe_repository_model_name: Any,
     access_xinghe_repository_process_status: Any,
+    *, label_nulls: bool = False,
 ) -> ValidationResult:
+    if label_nulls and access_xinghe_repository_model_version is None:
+        return _fail("null", "value is null")
     if not isinstance(access_xinghe_repository_model_version, str):
         return _fail("wrong_type", "value must be a string")
     if access_xinghe_repository_model_version == "":

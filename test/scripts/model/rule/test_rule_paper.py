@@ -62,7 +62,7 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
 @pytest.mark.parametrize(
     "field, valid, invalid",
     [
-        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", None),
+        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", 42),
         ("access_xinghe_repository_origin_url", "https://example.com/paper.pdf", 42),
         ("citation_count", 0, True),
         ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
@@ -81,6 +81,46 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     assert model.eval(Data(**{field: valid})).status is False
     assert model.eval(Data(**{field: invalid})).label == [f"{field}.wrong_type"]
     assert model.eval(Data()).label == [f"{field}.missing_field"]
+
+
+def test_paper_labels_null_for_all_nonnullable_fields():
+    nullable_fields = {
+        "access_xinghe_repository_is_broken", "access_xinghe_repository_page_cnt", "best_oa_location",
+        "citation_normalized_percentile", "cited_by_percentile_year", "doi", "fwci", "primary_location",
+        "publication_published_year",
+    }
+    model = rule_paper.RulePaperFieldValidation()
+    result = model.eval(Data(**dict.fromkeys(model.field_validators)))
+
+    assert result.label == [f"{field}.null" for field in model.field_validators if field not in nullable_fields]
+
+
+@pytest.mark.parametrize("field, value, suffix", [
+    ("author", [{"name": "Author", "orcid": None}], "null"),
+    ("references", "[null]", "null"),
+    ("publication_venue_issn", [None], "null"),
+    ("keywords", ["physics", None], "null"),
+    ("citation_normalized_percentile", {"is_in_top_10_percent": None}, "is_in_top_10_percent.null"),
+    ("cited_by_percentile_year", {"max": None}, "max.null"),
+    ("access_xinghe_repository_sha256", [None], "null"),
+])
+def test_paper_labels_nested_nulls(field, value, suffix):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    result = model.eval(Data(**{field: value}, access_xinghe_repository_has_fulltext=True))
+
+    assert result.label == [f"{field}.{suffix}"]
+
+
+@pytest.mark.parametrize("field", ["access_xinghe_repository_sha256", "access_xinghe_repository_origin_path"])
+def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    record = {field: "value"}
+
+    assert model.eval(Data(**record)).label == [f"{field}.wrong_type"]
+    assert model.eval(Data(**record, access_xinghe_repository_has_fulltext=[])).label == [f"{field}.wrong_type"]
+    assert model.eval(Data(**record, access_xinghe_repository_has_fulltext=None)).label == [f"{field}.null"]
 
 
 @pytest.mark.parametrize("field, value, error", [
@@ -392,7 +432,7 @@ def _paper_resource():
         ({"resources": ()}, "wrong_type"),
         ({"resources": False}, "wrong_type"),
         ({"resources": 1}, "wrong_type"),
-        ({"resources": [None]}, "wrong_type"),
+        ({"resources": [None]}, "null"),
         ({"resources": [""]}, "wrong_type"),
         ({"resources": [[]]}, "wrong_type"),
     ],
@@ -420,16 +460,24 @@ def test_paper_resources_requires_each_key(missing_key):
 @pytest.mark.parametrize("value", [None, True, 1, [], {}])
 def test_paper_resources_string_field_types(key, value):
     resource = {**_paper_resource(), key: value}
+    label = "null" if value is None else "wrong_type"
+    reason = "is null" if value is None else "must be a string"
     assert rule_paper.check_resources([resource]) == (
-        True, [f"{key}.wrong_type"], [f"item[0].{key} must be a string"],
+        True, [f"{key}.{label}"], [f"item[0].{key} {reason}"],
     )
 
 
 @pytest.mark.parametrize("value", [None, "code", True, 1, {}, (), [None], [1], [True], [{}], [[]], ["code", 1]])
 def test_paper_resources_resource_type_requires_list_of_strings(value):
     resource = {**_paper_resource(), "resource_type": value}
+    if value is None:
+        label, reason = "null", "resource_type is null"
+    elif value == [None]:
+        label, reason = "null", "resource_type[0] is null"
+    else:
+        label, reason = "wrong_type", "resource_type must be a list of strings"
     assert rule_paper.check_resources([resource]) == (
-        True, ["resource_type.wrong_type"], ["item[0].resource_type must be a list of strings"],
+        True, [f"resource_type.{label}"], [f"item[0].{reason}"],
     )
 
 
@@ -563,7 +611,7 @@ def test_paper_resources_resource_download_status_enum(value, expected_labels):
 @pytest.mark.parametrize("path", [None, 1, False, [], {}])
 def test_paper_resources_downloaded_requires_string_path(path):
     result = rule_paper.check_resources([{**_paper_resource(), "resource_path": path, "resource_download_status": "downloaded"}])
-    assert result[1] == ["resource_path.wrong_type"]
+    assert result[1] == ["resource_path.null" if path is None else "resource_path.wrong_type"]
 
 
 def test_paper_resources_downloaded_reports_missing_path():
@@ -580,12 +628,12 @@ def test_paper_resources_collects_errors_across_items_and_fields():
     resource = {**_paper_resource(), "resource_name": None, "resource_type": [1]}
     del resource["resource_path"]
     assert rule_paper.check_resources([_paper_resource(), resource, None]) == (
-        True, ["resource_name.wrong_type", "missing_key", "resource_type.wrong_type", "wrong_type"],
+        True, ["resource_name.null", "missing_key", "resource_type.wrong_type", "null"],
         [
-            "item[1].resource_name must be a string",
+            "item[1].resource_name is null",
             "item[1] missing key 'resource_path'",
             "item[1].resource_type must be a list of strings",
-            "item[2] must be an object",
+            "item[2] is null",
         ],
     )
     assert rule_paper.check_resources([{}]) == (
@@ -642,7 +690,7 @@ def _paper_location():
         ({"locations": {}}, "wrong_type"),
         ({"locations": ()}, "wrong_type"),
         ({"locations": False}, "wrong_type"),
-        ({"locations": [None]}, "wrong_type"),
+        ({"locations": [None]}, "null"),
         ({"locations": [""]}, "wrong_type"),
         ({"locations": [[]]}, "wrong_type"),
         ({"locations": [{}]}, "empty"),
@@ -670,7 +718,7 @@ def test_paper_locations_requires_each_key(missing_key):
     )
 
 
-@pytest.mark.parametrize("bad_item, expected_label", [(None, "wrong_type"), ({}, "empty")])
+@pytest.mark.parametrize("bad_item, expected_label", [(None, "null"), ({}, "empty")])
 def test_paper_locations_checks_later_items(bad_item, expected_label):
     location = {**_paper_location(), "license": "", "is_oa": "unknown"}
     result = rule_paper.check_locations([location, bad_item])
@@ -715,13 +763,13 @@ def test_paper_locations_each_url_can_be_the_only_nonempty_url(field):
 
 
 @pytest.mark.parametrize("field", PAPER_LOCATION_URL_KEYS)
-@pytest.mark.parametrize("value, label", [(None, "wrong_type"), ([], "wrong_type"), ("/relative", "invalid_url"), (" ", "invalid_url")])
+@pytest.mark.parametrize("value, label", [(None, "null"), ([], "wrong_type"), ("/relative", "invalid_url"), (" ", "invalid_url")])
 def test_paper_locations_checks_each_url_value(field, value, label):
     location = {**_paper_location(), field: value}
     assert rule_paper.check_locations([location])[1] == [f"{field}.{label}"]
 
 
-@pytest.mark.parametrize("value, label", [(None, "wrong_type"), (False, "wrong_type"), ("", "empty"), (" \t", "empty")])
+@pytest.mark.parametrize("value, label", [(None, "null"), (False, "wrong_type"), ("", "empty"), (" \t", "empty")])
 def test_paper_locations_requires_nonempty_metadata_source_name(value, label):
     location = {**_paper_location(), "meta_db_name": value}
     assert rule_paper.check_locations([location])[1] == [f"meta_db_name.{label}"]
@@ -765,14 +813,14 @@ def test_paper_locations_collects_errors_across_items_and_keys():
     assert result.status is True
     assert result.label == [
         "locations.empty", "locations.missing_key", "locations.is_oa.unsupported_value",
-        "locations.missing_key", "locations.wrong_type", "locations.missing_key",
+        "locations.missing_key", "locations.null", "locations.missing_key",
     ]
     assert result.reason == [
         "locations: item[0] cannot be an empty object",
         "locations: item[1] missing key 'license'",
         "locations: item[1].is_oa must be one of 'true', 'false' or 'unknown'",
         "locations: item[1] missing key 'pdf_url'",
-        "locations: item[2] must be an object",
+        "locations: item[2] is null",
         "locations: item[3] missing key 'is_oa'",
     ]
 
@@ -880,8 +928,12 @@ def test_paper_locations_source_checks_each_nested_value(key, value):
     location["source"][key] = value
 
     result = rule_paper.check_locations([location])
-    assert result[1] == [f"source.{key}.wrong_type"]
-    assert result[2][0].startswith(f"item[0].source.{key} must be ")
+    if value is None:
+        assert result[1] == [f"source.{key}.null"]
+        assert result[2] == [f"item[0].source.{key} is null"]
+    else:
+        assert result[1] == [f"source.{key}.wrong_type"]
+        assert result[2][0].startswith(f"item[0].source.{key} must be ")
 
 
 def test_paper_locations_source_accumulates_missing_and_invalid_values():
@@ -890,7 +942,7 @@ def test_paper_locations_source_accumulates_missing_and_invalid_values():
     location["source"].update(issn=["1234-5678", None], is_oa="true")
 
     assert rule_paper.check_locations([location])[1] == [
-        "source.missing_key", "source.issn.wrong_type", "source.is_oa.wrong_type",
+        "source.missing_key", "source.issn.null", "source.is_oa.wrong_type",
     ]
 
 

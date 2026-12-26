@@ -815,12 +815,13 @@ class RuleAgentTraceLatencyAnomaly(BaseRule):
 
     @classmethod
     def _safe_float(cls, val) -> Optional[float]:
-        if val is None:
+        if val is None or isinstance(val, bool):
             return None
         try:
-            return float(val)
-        except (TypeError, ValueError):
+            duration = float(val)
+        except (TypeError, ValueError, OverflowError):
             return None
+        return duration if math.isfinite(duration) else None
 
 
 # ---------------------------------------------------------------------------

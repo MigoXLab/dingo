@@ -408,12 +408,20 @@ class TestRuleAgentTraceLatencyAnomaly:
             "Step 'tool10' took 600.00s (threshold: 597.27s, mean: 55.45s)"
         ]
 
-    @pytest.mark.parametrize("unusable", [0, -1.0, float("nan"), None, "n/a"])
+    @pytest.mark.parametrize("unusable", [
+        0, -1.0, float("nan"), None, "n/a", True, "Infinity", pytest.param(10**310, id="overflow"),
+    ])
     def test_unusable_durations_do_not_fill_a_group(self, unusable):
         self.assert_too_few(self.evaluate(tool=[1.0] * 9 + [600.0, unusable]))
         res = self.evaluate(tool=[1.0] * 11 + [unusable])
         assert res.applicable is True
         assert res.reason == ["11 timed steps in 1 peer group, no outliers"]
+
+    def test_invalid_timing_does_not_hide_a_slow_step(self):
+        res = self.evaluate(tool=["0.1"] * 10 + ["30", "1e309"])
+        assert res.status is True
+        assert len(res.reason) == 1
+        assert "tool10" in res.reason[0]
 
     def test_small_groups_are_not_pooled(self):
         self.assert_too_few(self.evaluate(tool=[1.0] * 10, llm=[1.0] * 9 + [600.0]))

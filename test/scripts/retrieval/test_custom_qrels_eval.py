@@ -66,6 +66,10 @@ class TestCustomQrelsEval:
 
         assert summary.task_id == "user-retrieval-task-001"
         metrics = summary.metrics_score_stats["cjk_test"]
+        printed = json.loads(json.dumps(summary.to_dict()))["metrics_score"]["cjk_test"]
+        assert printed["stats"] == metrics
+        assert printed["summary"] == {k: v for k, v in metrics.items() if k != "groups"}
+        assert "overall_average" not in printed
         assert summary.total == 2
         assert metrics["recall_at_100"] == 0.5
         assert metrics["mrr_at_10"] == 0.25

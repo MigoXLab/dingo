@@ -198,4 +198,8 @@ class TestRetrievalExecutorFallbackMetrics:
         assert summary.metrics_score_stats["SciFact"]["raw_api_ndcg_at_10"] == 0.25
         assert summary.metrics_score_stats["SciFact"]["raw_api_recall_at_10"] == 0.5
         assert summary.metrics_score_stats["SciFact"]["raw_api_mrr_at_10"] == 0.25
+
+        printed = json.loads(json.dumps(summary.to_dict()))["metrics_score"]["SciFact"]
+        assert printed["summary"] == printed["stats"] == summary.metrics_score_stats["SciFact"]
+        assert "overall_average" not in printed
         assert summary.metrics_score_stats["SciFact"]["raw_api_avg_results_count"] == 2.0

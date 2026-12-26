@@ -563,3 +563,46 @@ class TestStandaloneOpenEvalFailures:
         for name in os.listdir(summary.output_path):
             with open(os.path.join(summary.output_path, name), encoding="utf-8") as f:
                 assert "S3CRET" not in f.read()
+
+
+def test_cli_json_prints_the_open_eval_scores(tmp_path, monkeypatch, capsys):
+    """``dingo eval-retrieval --json``: two graded queries and one failed search."""
+    import sys
+
+    from dingo.exec import retrieval as retrieval_module
+    from dingo.retrieval.search_client import PaperResult, SearchResponse
+    from dingo.run import cli
+
+    class FakeClient:
+        def search(self, query, limit=100):
+            if query == "down":
+                raise RuntimeError("search down")
+            return SearchResponse(
+                query=query, results=[PaperResult(paper_id="1", title=query)],
+                response_time_ms=1.0, status_code=200,
+            )
+
+    monkeypatch.setattr(retrieval_module, "create_client", lambda *a, **k: FakeClient())
+    monkeypatch.setattr(
+        LLMSearchResultRelevance, "grade",
+        lambda self, query, **kwargs: RelevanceGrade(score={"good": 0.8, "poor": 0.4}[query], confidence=1.0),
+    )
+    queries = tmp_path / "mine.jsonl"
+    queries.write_text(
+        "".join(json.dumps({"query": q}) + "\n" for q in ("good", "poor", "down")), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "dingo", "eval-retrieval", "--backend", "agentic", "--input-queries", str(queries),
+        "--open-eval", "--open-eval-model", "m", "--open-eval-key", "secret-key",
+        "--api-token", "secret-token", "--output", str(tmp_path / "out"), "--json",
+    ])
+
+    cli.main()
+
+    out = capsys.readouterr().out
+    printed = json.loads(out)
+    (scores,) = printed["metrics_score"].values()
+    assert printed["score"] == pytest.approx(0.6)
+    assert scores["summary"]["open_eval_graded_queries"] == 2
+    assert scores["summary"]["open_eval_search_error_count"] == 1
+    assert "overall_average" not in scores  # a score and an error count have no common average
+    assert "secret" not in out

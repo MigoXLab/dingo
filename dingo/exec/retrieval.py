@@ -14,6 +14,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -56,6 +57,23 @@ def _tqdm_or_none(iterable=None, **kwargs):
         return tqdm(iterable, **kwargs)
     except Exception:
         return iterable
+
+
+def _search_error(response: SearchResponse) -> str | None:
+    """Return why a search failed, or None if it worked.
+
+    The answer is logged and saved with the results. Messages of failed
+    requests can quote the URL or a header, which may hold the API key, so
+    query strings and header values are cut out.
+    """
+    status = response.status_code
+    if not response.error and 0 < status < 400:
+        return None
+    message = re.sub(r"\?[^\s'\"]*=[^\s'\"]*", "?[redacted]", response.error or "")
+    message = re.sub(r"(header value:?).*", r"\1 [redacted]", message, flags=re.DOTALL)
+    if message:
+        return message
+    return f"search failed (status {status})" if status else "search got no usable response"
 
 
 @Executor.register("retrieval")
@@ -569,6 +587,8 @@ class RetrievalExecutor:
         search_traces: list[dict[str, Any]] = []
         query_details: list[dict[str, Any]] = []
         errors = 0
+        empty_searches = 0
+        graded_queries = 0
 
         query_iter = _tqdm_or_none(
             enumerate(query_items),
@@ -586,9 +606,16 @@ class RetrievalExecutor:
             try:
                 response = client.search(q_text, limit=ra.limit)
             except Exception as e:
-                logger.warning("Search failed for query %d: %s", idx, e)
+                response = SearchResponse(
+                    query=q_text, results=[], response_time_ms=0.0,
+                    status_code=0, error=f"{type(e).__name__}: {e}",
+                )
+            search_error = _search_error(response)
+            if search_error:
+                logger.warning("Search failed for query %d: %s", idx, search_error)
                 errors += 1
-                continue
+            elif not response.results:
+                empty_searches += 1
 
             top_results: list[dict[str, Any]] = []
             query_grades: list[RelevanceGrade] = []
@@ -612,18 +639,25 @@ class RetrievalExecutor:
                 })
 
             valid_scores = [g.score for g in query_grades if not g.error]
-            q_mean = (
-                sum(valid_scores) / len(valid_scores) if valid_scores else 0.0
-            )
+            if valid_scores:
+                graded_queries += 1
+                q_mean = round(sum(valid_scores) / len(valid_scores), 5)
+            elif search_error or query_grades:
+                # The search or every judge call failed: there is no grade.
+                q_mean = None
+            else:
+                q_mean = 0.0
 
             query_details.append({
                 "qid": str(idx),
                 "query_text": q_text,
                 "expected_criteria": q_criteria,
+                "error": search_error,
+                "status_code": response.status_code,
                 "api_results_count": len(response.results),
                 "graded_count": len(query_grades),
                 "response_time_ms": response.response_time_ms,
-                "open_eval_mean_score": round(q_mean, 5),
+                "open_eval_mean_score": q_mean,
                 "top_api_results": top_results,
             })
 
@@ -638,7 +672,13 @@ class RetrievalExecutor:
         search_traces.append(trace)
 
         oe_summary = aggregate_grades(all_grades, method=oe_args.aggregate)
-        all_results: dict[str, Any] = {task_label: oe_summary.to_dict()}
+        all_results: dict[str, Any] = {task_label: {
+            **oe_summary.to_dict(),
+            "open_eval_total_queries": len(query_details),
+            "open_eval_graded_queries": graded_queries,
+            "open_eval_search_error_count": errors,
+            "open_eval_empty_search_count": empty_searches,
+        }}
 
         summary = SummaryModel(
             task_id=self.input_args.task_id or str(uuid.uuid4())[:8],
@@ -695,9 +735,11 @@ class RetrievalExecutor:
         save_json(detailed, output_dir, "detailed_results.json")
 
         logger.info(
-            "Standalone open eval complete: mean_score=%.4f (%d queries). "
+            "Standalone open eval complete: mean_score=%.4f "
+            "(%d of %d queries graded, %d searches failed, %d found nothing). "
             "Results saved to: %s",
-            oe_summary.mean_score, len(query_details), output_dir,
+            oe_summary.mean_score, graded_queries, len(query_details),
+            errors, empty_searches, output_dir,
         )
         self.summary = summary
         return summary

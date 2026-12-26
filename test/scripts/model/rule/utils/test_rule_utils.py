@@ -3,6 +3,7 @@ import time
 import pytest
 
 from dingo.model.rule.utils.detect_lang import calculate_md5, download_fasttext
+from dingo.model.rule.utils.util import split_words
 
 
 class TestDownloadFasttext:
@@ -20,3 +21,19 @@ class TestDownloadFasttext:
 
         assert calculate_md5(path_first) == calculate_md5(path_second)
         assert timestamp2 - timestamp1 < 2
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("hello world", ("hello", "world")),
+        ("中文", ("中", "文")),
+        ("abc中文", ("abc", "中", "文")),
+        ("中文abc", ("中", "文", "abc")),
+        ("a中b", ("a", "中", "b")),
+        ("型号A100 型号B205", ("型", "号", "A100", "型", "号", "B205")),
+        ("", ()),
+    ],
+)
+def test_split_words(content, expected):
+    assert split_words(content) == expected

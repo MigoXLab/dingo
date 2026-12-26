@@ -6,7 +6,21 @@ from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.rule.guobiao.rule_tc609_quality import (Rule_TC609_0101_DocBasicInfoCompleteness, Rule_TC609_0102_DocContentFeatureCompleteness, Rule_TC609_0103_DocConstructionProcessCompleteness,
                                                          Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0303_DataTimeRange, Rule_TC609_02080101_TextPerplexity)
 from dingo.model.rule.guobiao.rule_tc609_quality_base import Rule_TC609_01_DocCompleteness
-from dingo.model.rule.rule_common import RuleDocFormulaRepeat, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords, RuleWatermark
+from dingo.model.rule.rule_common import RuleDocFormulaRepeat, RuleDocRepeat, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords, RuleWatermark
+
+
+class TestRuleDocRepeat:
+    def test_codes_after_chinese_text_are_not_repetition(self):
+        data = Data(data_id="1", content=" ".join(f"型号{code}" for code in ["A100", "B205", "C317", "D422", "E538", "F641", "G759", "H863"]))
+        res = RuleDocRepeat.eval(data)
+        assert res.status is False
+        assert res.label == [QualityLabel.QUALITY_GOOD]
+
+    def test_repeated_mixed_text_is_still_reported(self):
+        data = Data(data_id="1", content="型号A100 " * 20)
+        res = RuleDocRepeat.eval(data)
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_SIMILARITY.RuleDocRepeat"]
 
 
 class TestRuleDocFormulaRepeat:

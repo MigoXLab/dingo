@@ -161,8 +161,8 @@ def split_words(content: str):
                 res.append(j)
             else:
                 en_word = en_word + j
-        if en_word == i:
-            res.append(i)
+        if en_word:
+            res.append(en_word)
     return tuple(res)
 
 

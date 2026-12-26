@@ -12,6 +12,7 @@ from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base import LLMCallResult, llm_response_content
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.judge_reply import read_verdicts
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -141,7 +142,7 @@ class LLMRAGContextPrecision(BaseOpenAI):
             dict: 集成后的评估结果
         """
         if not verdicts_list:
-            return {"verdict": False, "reason": "没有评估结果"}
+            raise ConvertJsonError(f"{cls.__name__} response is an empty list")
 
         # 统计真实结果数量
         true_count = sum(1 for v in verdicts_list if v.get("verdict", False))
@@ -151,7 +152,7 @@ class LLMRAGContextPrecision(BaseOpenAI):
         final_verdict = true_count > total_count / 2
 
         # 收集所有理由
-        reasons = [v.get("reason", "无理由") for v in verdicts_list]
+        reasons = [str(v.get("reason", "无理由")) for v in verdicts_list]
         final_reason = "; ".join(reasons[:3])  # 最多显示3个理由
 
         return {
@@ -226,22 +227,24 @@ class LLMRAGContextPrecision(BaseOpenAI):
 
             try:
                 response_json = json.loads(cleaned_response.strip())
-                # 如果是包含多个评估结果的列表
-                if isinstance(response_json, list):
-                    # 集成多个评估结果
-                    ensemble_result = cls._ensemble_verdicts(response_json)
-                    verdict = ensemble_result["verdict"]
-                    reason = ensemble_result["reason"]
-                else:
-                    # 单个评估结果
-                    verdict = response_json.get("verdict", False)
-                    reason = response_json.get("reason", "无理由")
-
-                context_verdicts.append(verdict)
-                all_verdicts.append(verdict)
-                all_reasons.append(f"上下文{i + 1}: {'相关' if verdict else '不相关'}\n理由: {reason}")
             except json.JSONDecodeError:
                 raise ConvertJsonError(f"Convert to JSON format failed for response {i + 1}: {response}")
+
+            # 如果是包含多个评估结果的列表
+            if isinstance(response_json, list):
+                # 集成多个评估结果
+                verdicts = read_verdicts(cls.__name__, response_json, "verdict", response)
+                ensemble_result = cls._ensemble_verdicts([{**item, "verdict": v} for item, v in zip(response_json, verdicts)])
+                verdict = ensemble_result["verdict"]
+                reason = ensemble_result["reason"]
+            else:
+                # 单个评估结果
+                verdict = read_verdicts(cls.__name__, [response_json], "verdict", response)[0]
+                reason = response_json.get("reason", "无理由")
+
+            context_verdicts.append(verdict)
+            all_verdicts.append(verdict)
+            all_reasons.append(f"上下文{i + 1}: {'相关' if verdict else '不相关'}\n理由: {reason}")
 
         # 计算平均精度
         avg_precision = cls._calculate_average_precision(context_verdicts)
@@ -270,6 +273,18 @@ class LLMRAGContextPrecision(BaseOpenAI):
             result.reason = [f"上下文精度评估未通过 (分数: {score}/10)\n{reason_text}"]
 
         return result
+
+    @classmethod
+    def _execution_error(cls, except_name: str, reason: str, usage) -> EvalDetail:
+        """Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue."""
+        res = EvalDetail(metric=cls.__name__)
+        res.status = False
+        res.applicable = False
+        res.not_applicable_kind = "execution_error"
+        res.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{except_name}"]
+        res.reason = [reason]
+        res.usage = usage
+        return res
 
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:
@@ -318,18 +333,16 @@ class LLMRAGContextPrecision(BaseOpenAI):
 
             if response is None:
                 # 如果所有尝试都失败，返回错误结果
-                res = EvalDetail(metric=cls.__name__)
-                # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
-                res.status = False
-                res.applicable = False
-                res.not_applicable_kind = "execution_error"
-                res.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{except_name}"]
-                res.reason = [f"为上下文{item['context_index'] + 1}发送请求失败"]
-                return res
+                return cls._execution_error(except_name, f"为上下文{item['context_index'] + 1}发送请求失败", usage)
 
             responses.append(response)
 
         # 处理所有响应
-        result = cls.process_response(responses)
+        try:
+            result = cls.process_response(responses)
+        except Exception as e:
+            # 一条读不懂的回复只影响这条数据，不能让整个任务中断
+            log.error(f"{cls.__name__} 处理响应失败: {e}")
+            return cls._execution_error(e.__class__.__name__, str(e), usage)
         result.usage = usage
         return result

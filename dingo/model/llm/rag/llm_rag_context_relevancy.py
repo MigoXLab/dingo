@@ -186,9 +186,16 @@ class LLMRAGContextRelevancy(BaseOpenAI):
             response_json = json.loads(response.strip())
         except json.JSONDecodeError:
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
+        if not isinstance(response_json, dict):
+            raise ConvertJsonError(f"{cls.__name__} response is not a JSON object: {response[:500]}")
 
         # 解析响应 - 现在是0-2的评分
-        rating = response_json.get("rating", 0)
+        rating = response_json.get("rating")
+        if isinstance(rating, str):
+            rating = {"0": 0, "1": 1, "2": 2}.get(rating)
+        # true/false 说不清是 0-2 中的哪一档，因此不接受
+        if isinstance(rating, bool) or rating not in (0, 1, 2):
+            raise ConvertJsonError(f"{cls.__name__} rating is not 0, 1 or 2: {response[:500]}")
 
         # 将0-2的评分转换为0-10的评分
         score = (rating / 2) * 10

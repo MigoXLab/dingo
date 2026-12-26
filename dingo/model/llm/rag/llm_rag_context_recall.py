@@ -11,6 +11,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.judge_reply import read_verdicts
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -185,11 +186,14 @@ class LLMRAGContextRecall(BaseOpenAI):
             response_json = json.loads(response.strip())
         except json.JSONDecodeError:
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
+        if not isinstance(response_json, dict):
+            raise ConvertJsonError(f"{cls.__name__} response is not a JSON object: {response[:500]}")
 
         # 计算分数：(可归因陈述数 / 总陈述数) × 10
-        classifications = response_json.get("classifications", [])
+        classifications = response_json.get("classifications")
+        verdicts = read_verdicts(cls.__name__, classifications, "attributed", response)
         total_statements = len(classifications)
-        attributed_statements = sum(1 for item in classifications if item.get("attributed", 0) == 1)
+        attributed_statements = sum(verdicts)
 
         if total_statements == 0:
             score = 0
@@ -198,9 +202,8 @@ class LLMRAGContextRecall(BaseOpenAI):
 
         # 生成详细的reason文本，包含每个陈述的信息
         all_reasons = []
-        for i, item in enumerate(classifications):
+        for i, (item, is_attributed) in enumerate(zip(classifications, verdicts)):
             statement = item.get("statement", "")
-            is_attributed = item.get("attributed", 0) == 1
             reason = item.get("reason", "")
 
             status_text = "可归因于上下文" if is_attributed else "不可归因于上下文"

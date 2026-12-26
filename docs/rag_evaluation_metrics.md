@@ -287,6 +287,8 @@ Where:
 - Irrelevant context: Average score < threshold
 ```
 
+A reply whose `rating` is not 0, 1 or 2 is reported as an execution error and gets no score.
+
 **Recommended Threshold**: 5 (out of 10)
 
 ---
@@ -304,6 +306,8 @@ Where:
 ```
 Context Recall = (Context-supported reference claims / Total reference claims) × 10
 ```
+
+A reply without a `classifications` list, or with an `attributed` value that is not 0 or 1, is reported as an execution error and gets no score. An empty list scores 0.
 
 **Note**: **Requires reference answer (reference)**, typically used in evaluation phase
 
@@ -331,6 +335,8 @@ Where:
 - Precision@k: Precision in first k documents, 0.0 to 1.0
 - Precision@k = Relevant count in first k / k
 ```
+
+Every context counts through its rank, so if the judge's `verdict` for one of them cannot be read as true or false, the whole answer is reported as an execution error and gets no score.
 
 **Note**: **Requires reference answer (reference)** to judge which contexts are relevant
 

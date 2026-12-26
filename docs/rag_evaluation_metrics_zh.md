@@ -645,6 +645,8 @@ Context Relevancy = (相关上下文数 / 总上下文数) × 10
 - 不相关上下文：平均分 < 阈值
 ```
 
+响应中的 `rating` 不是 0、1 或 2 时，记为执行错误，不给分数。
+
 **输入要求**:
 - `user_input`: 用户问题
 - `retrieved_contexts`: 检索到的上下文列表
@@ -687,6 +689,8 @@ Context Recall = (上下文支持的参考声明数 / 参考中总声明数) × 
 分子：retrieved_contexts 能支持的参考答案中的陈述数
 分母：reference 中总声明数
 ```
+
+响应缺少 `classifications` 列表，或某个 `attributed` 不是 0 或 1 时，记为执行错误，不给分数。列表为空时得 0 分。
 
 **输入要求**:
 - `user_input`: 用户问题
@@ -733,6 +737,8 @@ Context Precision = Σ(Precision@k × v_k) / top K 中相关项总数
 - Precision@k: 前k个文档中的精确率，0.0 到 1.0
 - Precision@k = 前k个文档中相关的数量 / k
 ```
+
+每个上下文的排名都影响分数，因此只要有一个上下文的 `verdict` 读不出 true 或 false，整条数据就记为执行错误，不给分数。
 
 **输入要求**:
 - `user_input`: 用户问题

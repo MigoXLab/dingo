@@ -11,6 +11,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.judge_reply import read_verdicts
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -243,23 +244,6 @@ class LLMRAGFaithfulness(BaseOpenAI):
         return messages
 
     @classmethod
-    def _read_verdicts(cls, statements, response: str) -> List[int]:
-        """返回每个陈述的 verdict（0 或 1）；有任何一个读不出来就抛出 ConvertJsonError。
-
-        把读不出来的 verdict 当成 0，等于替判官下了它没有下过的结论。
-        """
-        if not isinstance(statements, list):
-            raise ConvertJsonError(f"{cls.__name__} response has no statements list: {response[:500]}")
-        verdicts = []
-        for i, stmt in enumerate(statements, 1):
-            verdict = stmt.get("verdict") if isinstance(stmt, dict) else None
-            # true/false 与 1/0 相等，也会被接受
-            if verdict not in (0, 1, "0", "1"):
-                raise ConvertJsonError(f"{cls.__name__} statement {i} has no 0/1 verdict: {response[:500]}")
-            verdicts.append(int(verdict))
-        return verdicts
-
-    @classmethod
     def _read_fallback_score(cls, response_json: dict, response: str) -> float:
         """没有陈述时使用判官自己的 score：缺失为 0，不是 0-10 的数字就抛出 ConvertJsonError。"""
         score = response_json.get("score", 0)
@@ -298,7 +282,7 @@ class LLMRAGFaithfulness(BaseOpenAI):
 
         # 解析响应
         statements = response_json.get("statements")
-        verdicts = cls._read_verdicts(statements, response)
+        verdicts = read_verdicts(cls.__name__, statements, "verdict", response)
 
         # 生成评估理由
         faithful_count = sum(verdicts)

@@ -19,8 +19,12 @@ from unittest.mock import patch
 
 import pytest
 
+from dingo.config import InputArgs
 from dingo.config.input_args import EvaluatorLLMArgs
+from dingo.exec import Executor
 from dingo.io import Data
+from dingo.io.output.eval_detail import TokenUsage
+from dingo.model.llm.base import LLMCallResult
 from dingo.model.llm.rag import llm_rag_faithfulness as faithfulness_module
 from dingo.model.llm.rag.llm_rag_context_precision import LLMRAGContextPrecision
 from dingo.model.llm.rag.llm_rag_context_recall import LLMRAGContextRecall
@@ -102,7 +106,7 @@ class TestFaithfulnessScoreFromVerdicts:
         assert LLMRAGFaithfulness.process_response(_faithfulness_reply([1, 1, 0], score=9)).status is True
         assert LLMRAGFaithfulness.process_response(_faithfulness_reply([1] * 7 + [0] * 3, score=1)).status is False
 
-    @pytest.mark.parametrize("yes, no", [("1", "0"), (True, False), (1.0, 0.0)])
+    @pytest.mark.parametrize("yes, no", [("1", "0"), (True, False), (1.0, 0.0), ("true", "False")])
     def test_unambiguous_verdict_spellings(self, yes, no):
         result = LLMRAGFaithfulness.process_response(_faithfulness_reply([yes, no, no, no], score=9))
 
@@ -281,6 +285,150 @@ class TestContextRecall:
         assert any("QUALITY_BAD" in label for label in result.label)
 
 
+def _judge(monkeypatch, metric, reply_for):
+    """用 reply_for(提示词) 代替判官，每次调用计 15 个 token；返回调用记录"""
+    calls = []
+
+    def send(cls, messages):
+        calls.append(messages[0]["content"])
+        return LLMCallResult(content=reply_for(calls[-1]), usage=TokenUsage(prompt_tokens=10, completion_tokens=5, total_tokens=15))
+
+    monkeypatch.setattr(metric, "send_messages", classmethod(send))
+    monkeypatch.setattr(metric, "client", object())
+    monkeypatch.setattr(metric, "dynamic_config", EvaluatorLLMArgs())
+    return calls
+
+
+def _recall_reply(values):
+    return json.dumps({"classifications": [{"statement": f"陈述{i}", "reason": "理由", "attributed": v} for i, v in enumerate(values, 1)]})
+
+
+NOT_AN_OBJECT = ['null', '"ok"', '8', 'true', 'Sorry, I cannot judge this.']
+NOT_A_VERDICT = [None, 2, -1, 0.5, "yes", "", "1.5", [1], {"value": 1}]
+UNREADABLE_REPLIES = [
+    *[(LLMRAGContextPrecision, reply) for reply in [
+        *NOT_AN_OBJECT, '{}', '[]', '["true"]', '[null]', '[{"verdict": true}, {"reason": "r"}]',
+        *[json.dumps({"verdict": v}) for v in NOT_A_VERDICT],
+        *[json.dumps([{"verdict": True}, {"verdict": True}, {"verdict": v}]) for v in NOT_A_VERDICT],
+    ]],
+    *[(LLMRAGContextRecall, reply) for reply in [
+        *NOT_AN_OBJECT, '{}', '[]', '{"classifications": null}', '{"classifications": {"attributed": 1}}',
+        '{"classifications": ["1"]}', '{"classifications": [{"statement": "s"}]}',
+        *[_recall_reply([1, 1, v]) for v in NOT_A_VERDICT],
+    ]],
+    *[(LLMRAGContextRelevancy, reply) for reply in [
+        *NOT_AN_OBJECT, '{}', '[]', '[{"rating": 2}]',
+        *[json.dumps({"rating": v}) for v in [None, 3, 5, 85, -1, 0.5, 1.5, float("nan"), True, False, "high", "3", "", [2]]],
+    ]],
+]
+
+
+class TestUnreadableReplies:
+    """读不出结论的回复是执行错误，不是通过也不是失败"""
+
+    @pytest.mark.parametrize("metric, reply", UNREADABLE_REPLIES)
+    def test_an_unreadable_reply_is_an_execution_error(self, monkeypatch, metric, reply):
+        calls = _judge(monkeypatch, metric, lambda prompt: reply)
+
+        result = metric.eval(Data(data_id="t", prompt="问题", content="答案", context=["上下文"]))
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
+        assert result.score is None
+        assert result.status is False
+        assert result.effective_verdict == "n/a"
+        assert result.not_applicable_kind == "execution_error"
+        assert result.usage.total_tokens == 15
+        assert len(calls) == 1  # 格式错误不重试
+
+    def test_one_unreadable_context_leaves_the_whole_answer_unscored(self, monkeypatch):
+        _judge(monkeypatch, LLMRAGContextPrecision, lambda prompt: '{"verdict": null}' if "BAD" in prompt else '{"verdict": true}')
+
+        result = LLMRAGContextPrecision.eval(Data(data_id="t", prompt="问题", content="答案", context=["C1", "BAD", "C3"]))
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
+        assert result.score is None
+        assert result.usage.total_tokens == 45
+
+    def test_tokens_are_kept_when_a_later_request_fails(self, monkeypatch):
+        def reply_for(prompt):
+            if "BAD" in prompt:
+                raise ConnectionError("boom")
+            return '{"verdict": true}'
+
+        _judge(monkeypatch, LLMRAGContextPrecision, reply_for)
+        monkeypatch.setattr("dingo.model.llm.rag.llm_rag_context_precision.time.sleep", lambda seconds: None)
+
+        result = LLMRAGContextPrecision.eval(Data(data_id="t", prompt="问题", content="答案", context=["C1", "BAD"]))
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConnectionError"]
+        assert result.usage.total_tokens == 15
+
+    @pytest.mark.parametrize("metric, good", [
+        (LLMRAGContextPrecision, '{"verdict": true, "reason": "相关"}'),
+        (LLMRAGContextRecall, _recall_reply([1])),
+        (LLMRAGContextRelevancy, '{"rating": 2}'),
+    ])
+    def test_the_run_goes_on_after_a_reply_that_is_not_json(self, monkeypatch, tmp_path, metric, good):
+        monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
+        _judge(monkeypatch, metric, lambda prompt: "Sorry" if "BADQ" in prompt else good)
+        path = tmp_path / "in.jsonl"
+        path.write_text("".join(json.dumps({"q": q, "a": "answer", "c": ["c1"]}) + "\n" for q in ("BADQ", "GOODQ")))
+
+        summary = Executor.exec_map["local"](InputArgs(**{
+            "input_path": str(path),
+            "output_path": str(tmp_path / "out"),
+            "dataset": {"source": "local", "format": "jsonl"},
+            "executor": {"max_workers": 1, "result_save": {"bad": True, "good": True, "all_labels": True}},
+            "evaluator": [{
+                "fields": {"prompt": "q", "content": "a", "context": "c"},
+                "evals": [{"name": metric.__name__, "config": {"model": "m", "key": "k", "api_url": "http://127.0.0.1:9"}}],
+            }],
+        })).execute()
+
+        assert (summary.total, summary.num_good, summary.num_bad) == (2, 2, 0)
+        assert summary.num_not_applicable == 1
+        assert summary.score == 100
+        assert summary.to_dict()["metrics_score"]["q,a,c"]["stats"][metric.__name__]["score_average"] == 10
+
+
+class TestPlainSpellingsCount:
+    """意思明确的写法照常计分"""
+
+    @pytest.mark.parametrize("yes, no", [(True, False), (1, 0), ("1", "0"), ("true", "false"), ("True", "FALSE"), (1.0, 0.0)])
+    def test_verdicts(self, yes, no):
+        def precision(*values):
+            return LLMRAGContextPrecision.process_response([json.dumps({"verdict": v, "reason": "r"}) for v in values])
+
+        assert (precision(no, no).score, precision(no, no).status) == (0, True)
+        assert (precision(no, yes).score, precision(no, yes).status) == (5, False)
+        assert precision(yes, no, yes).score == 8.33  # (1/1 + 2/3) / 2
+        assert "上下文1: 不相关" in precision(no, yes).reason[0]
+
+        # 同一个上下文的多次评估：多数决定，平票算不相关
+        votes = [json.dumps([{"verdict": v, "reason": None} for v in values]) for values in ([no, no, yes], [yes, no, yes], [yes, no])]
+        assert LLMRAGContextPrecision.process_response(votes).score == 5
+
+        recall = LLMRAGContextRecall.process_response(_recall_reply([yes, no, no, no]))
+        assert (recall.score, recall.status) == (2.5, True)
+        assert "陈述1: 陈述1\n状态: 可归因于上下文" in recall.reason[0]
+        assert "其中 1 个可归因于上下文，3 个不可归因于上下文" in recall.reason[0]
+        assert LLMRAGContextRecall.process_response(_recall_reply([yes, yes, yes])).score == 10
+
+    @pytest.mark.parametrize("rating, score, failed, reason", [
+        ("0", 0, True, "不包含任何"), ("1", 5, False, "部分包含"), ("2", 10, False, "上下文包含"), (2.0, 10, False, "上下文包含"),
+    ])
+    def test_ratings(self, rating, score, failed, reason):
+        result = LLMRAGContextRelevancy.process_response(json.dumps({"rating": rating}))
+
+        assert (result.score, result.status) == (score, failed)
+        assert reason in result.reason[0]
+
+    def test_an_empty_classifications_list_scores_zero(self):
+        result = LLMRAGContextRecall.process_response('{"classifications": []}')
+
+        assert (result.score, result.status) == (0, True)
+
+
 class TestContextRelevancy:
     """测试上下文相关性评估"""
 
@@ -416,11 +564,9 @@ class TestEdgeCases:
             "rating": 5
         }'''
 
-        result = LLMRAGContextRelevancy.process_response(response)
-
-        # rating 5 会被映射到 (5/2)*10 = 25，但这超出了0-10的范围
-        # 实际实现中可能需要进行范围检查
-        assert result.score > 10  # 验证分数计算
+        # rating 只能是 0、1 或 2；(5/2)*10 = 25 超出了 0-10 的范围
+        with pytest.raises(ConvertJsonError):
+            LLMRAGContextRelevancy.process_response(response)
 
 
 # 使用 pytest 命令运行测试，而不是直接运行此文件

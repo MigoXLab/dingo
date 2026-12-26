@@ -6,7 +6,8 @@ from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.rule.guobiao.rule_tc609_quality import (Rule_TC609_0101_DocBasicInfoCompleteness, Rule_TC609_0102_DocContentFeatureCompleteness, Rule_TC609_0103_DocConstructionProcessCompleteness,
                                                          Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0303_DataTimeRange, Rule_TC609_02080101_TextPerplexity)
 from dingo.model.rule.guobiao.rule_tc609_quality_base import Rule_TC609_01_DocCompleteness
-from dingo.model.rule.rule_common import RuleDocFormulaRepeat, RuleDocRepeat, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords, RuleWatermark
+from dingo.model.rule.rule_common import (RuleDocFormulaRepeat, RuleDocRepeat, RuleHeadWordRu, RuleHeadWordVi, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords,
+                                          RuleWatermark)
 
 
 class TestRuleDocRepeat:
@@ -645,3 +646,29 @@ class TestRuleRLTestCaseValidity:
         res = self._eval({"inputs": ["1\n", "1\n"], "outputs": ["2\n", "2\n"]})
         assert res.status is True
         assert "duplicated" in res.reason[0]
+
+
+class TestRuleHeadWord:
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "Текст статьи. Olma Media Group",
+            "Текст статьи. Фото: Иван",
+        ],
+    )
+    def test_rule_head_word_ru_matches_separated_entries(self, content):
+        res = RuleHeadWordRu.eval(Data(data_id="1", content=content))
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_RELEVANCE.RuleHeadWordRu"]
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "Nội dung bài viết. nguồn: Báo",
+            "Xem thêm Liên kết ngoài",
+        ],
+    )
+    def test_rule_head_word_vi_matches_separated_entries(self, content):
+        res = RuleHeadWordVi.eval(Data(data_id="1", content=content))
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_RELEVANCE.RuleHeadWordVi"]

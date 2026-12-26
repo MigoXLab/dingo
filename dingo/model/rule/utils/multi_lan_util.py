@@ -35,7 +35,7 @@ xyz_head_word = {
         "Дрофа",
         "Drofa",  # Drofa publish
         "Олма Медиа Групп",
-        "Olma Media Group"  # Olma Media Group publish
+        "Olma Media Group",  # Olma Media Group publish
         "Фото",  # photo
         "Источник",  # source
         "Иллюстрированное",  # illustrations
@@ -65,7 +65,7 @@ xyz_head_word = {
     "vi": [
         "Hình ảnh",  # photo
         "Nguồn",
-        "nguồn"  # source
+        "nguồn",  # source
         "Liên kết ngoài",  # link
         "Chú thích",  # reference
     ],

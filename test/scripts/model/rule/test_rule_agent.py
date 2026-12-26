@@ -275,13 +275,13 @@ class TestRuleAgentTraceLatencyAnomaly:
         assert res.reason is not None and "slow" in res.reason[0]
 
     def test_uniform_durations_pass(self):
-        steps = [{"name": f"s{i}", "duration": 1.0} for i in range(5)]
+        steps = [{"name": f"s{i}", "duration": 1.0} for i in range(11)]
         res = RuleAgentTraceLatencyAnomaly.eval(_data(json.dumps({"steps": steps})))
         assert res.status is False
         assert res.label == [QualityLabel.QUALITY_GOOD]
 
     def test_few_steps_is_uncomparable_not_clean(self):
-        # Fewer than 3 valid durations → nothing to compare against. "No
+        # Too few valid durations → nothing to compare against. "No
         # outlier stood out" and "there was nothing to stand out from" are
         # different answers, and only the first is a pass.
         steps = [{"name": "a", "duration": 1.0}, {"name": "b", "duration": 99.0}]
@@ -347,7 +347,7 @@ class TestRuleAgentTraceLatencyAnomaly:
 
     def test_group_with_too_few_samples_is_skipped(self):
         """Two samples cannot establish a threshold — that group is not judged."""
-        steps = [{"name": f"s{i}", "duration": 1.0, "group": "a"} for i in range(5)] + [
+        steps = [{"name": f"s{i}", "duration": 1.0, "group": "a"} for i in range(11)] + [
             {"name": "lonely", "duration": 999.0, "group": "b"},
             {"name": "lonely2", "duration": 1.0, "group": "b"},
         ]
@@ -363,6 +363,70 @@ class TestRuleAgentTraceLatencyAnomaly:
         ]
         res = RuleAgentTraceLatencyAnomaly.eval(_data(json.dumps({"steps": steps})))
         assert res.status is True
+
+    # -- small groups ----------------------------------------------------
+
+    @staticmethod
+    def evaluate(**groups):
+        steps = [
+            {"name": f"{group}{i}", "duration": duration, "group": group}
+            for group, durations in groups.items()
+            for i, duration in enumerate(durations)
+        ]
+        return RuleAgentTraceLatencyAnomaly.eval(_data(json.dumps({"steps": steps})))
+
+    @staticmethod
+    def assert_too_few(res):
+        assert res.status is False
+        assert res.applicable is False
+        assert res.not_applicable_kind == "structural"
+        assert res.not_applicable_code == "too_few_timed_steps"
+        assert res.label is None
+        assert res.score is None
+        assert res.reason == [
+            "Too few timed steps to test for outliers (needs 11 per peer group)"
+        ]
+
+    @pytest.mark.parametrize("durations", [
+        [1.0] * 2 + [600.0],
+        [1.0] * 9 + [600.0],
+        [1.0] * 9 + [1e9],
+        [1.0] * 10,
+    ])
+    def test_up_to_ten_steps_are_not_called_clean(self, durations):
+        # Among 10 values none can lie more than 9 / sqrt(10) = 2.85 standard
+        # deviations above the mean, so mean + 3 * stddev is out of reach.
+        self.assert_too_few(self.evaluate(tool=durations))
+
+    def test_eleven_steps_are_tested(self):
+        # Mean 610 / 11 = 55.45, stddev 599 / sqrt(11) = 180.61,
+        # threshold 55.45 + 541.82 = 597.27.
+        res = self.evaluate(tool=[1.0] * 10 + [600.0])
+        assert res.status is True
+        assert res.applicable is True
+        assert res.reason == [
+            "Step 'tool10' took 600.00s (threshold: 597.27s, mean: 55.45s)"
+        ]
+
+    @pytest.mark.parametrize("unusable", [0, -1.0, float("nan"), None, "n/a"])
+    def test_unusable_durations_do_not_fill_a_group(self, unusable):
+        self.assert_too_few(self.evaluate(tool=[1.0] * 9 + [600.0, unusable]))
+        res = self.evaluate(tool=[1.0] * 11 + [unusable])
+        assert res.applicable is True
+        assert res.reason == ["11 timed steps in 1 peer group, no outliers"]
+
+    def test_small_groups_are_not_pooled(self):
+        self.assert_too_few(self.evaluate(tool=[1.0] * 10, llm=[1.0] * 9 + [600.0]))
+
+    def test_pass_says_how_many_steps_were_not_tested(self):
+        res = self.evaluate(tool=[1.0] * 11, llm=[5.0] * 5 + [600.0], embed=[1.0], idle=[0])
+        assert res.status is False
+        assert res.applicable is True
+        assert res.label == [QualityLabel.QUALITY_GOOD]
+        assert res.reason == [
+            "11 timed steps in 1 peer group, no outliers; "
+            "7 more in smaller groups not tested (needs 11 per peer group)"
+        ]
 
 
 class TestRuleAgentRegistration:
@@ -429,11 +493,11 @@ class TestPassingVerdictsExplainThemselves:
     def test_latency_pass_reports_what_it_compared(self):
         content = json.dumps(
             {"steps": [{"name": f"s{i}", "duration": 1.0 + i * 0.01, "group": "tool"}
-                       for i in range(5)]}
+                       for i in range(11)]}
         )
         res = RuleAgentTraceLatencyAnomaly.eval(_data(content))
         assert res.status is False
-        assert "5 timed steps" in res.reason[0]
+        assert res.reason == ["11 timed steps in 1 peer group, no outliers"]
 
     def test_latency_pass_with_too_few_samples_says_so(self):
         content = json.dumps({"steps": [{"name": "s", "duration": 1.0, "group": "tool"}]})

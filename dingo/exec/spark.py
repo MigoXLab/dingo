@@ -318,11 +318,13 @@ class SparkExecutor(ExecProto):
             if eval_type == 'rule':
                 model_cls = Model.rule_name_map.get(e_c_i.name)
                 model = model_cls()
-                Model.set_config_rule(model, e_c_i.config)
-                # Backward compatibility for classmethod-based rules.
+                # Classmethod-based rules read the class-level dynamic_config. The
+                # registered class is shared, so do not change it.
                 eval_self = getattr(model.eval, "__self__", None)
                 if eval_self is model_cls:
-                    Model.set_config_rule(model_cls, e_c_i.config)
+                    model = Model.get_configured_rule(model_cls, e_c_i.config)
+                else:
+                    Model.set_config_rule(model, e_c_i.config)
             elif eval_type == 'llm':
                 model = Model.llm_name_map.get(e_c_i.name)
                 Model.set_config_llm(model, e_c_i.config)

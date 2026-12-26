@@ -58,6 +58,21 @@ def _tqdm_or_none(iterable=None, **kwargs):
         return iterable
 
 
+def _search_error(response: SearchResponse) -> str | None:
+    """Return why a search failed, or None if it worked.
+
+    Backends report status 0 when the request itself failed, sometimes with an
+    empty message.
+    """
+    if response.error is None:
+        return None
+    if response.status_code == 0:
+        return "search got no usable response"
+    if response.error or response.status_code != 200:
+        return response.error or f"search failed (status {response.status_code})"
+    return None
+
+
 @Executor.register("retrieval")
 class RetrievalExecutor:
     """Evaluates search APIs against MTEB retrieval benchmarks."""
@@ -569,6 +584,8 @@ class RetrievalExecutor:
         search_traces: list[dict[str, Any]] = []
         query_details: list[dict[str, Any]] = []
         errors = 0
+        empty_searches = 0
+        graded_queries = 0
 
         query_iter = _tqdm_or_none(
             enumerate(query_items),
@@ -587,8 +604,15 @@ class RetrievalExecutor:
                 response = client.search(q_text, limit=ra.limit)
             except Exception as e:
                 logger.warning("Search failed for query %d: %s", idx, e)
+                response = SearchResponse(
+                    query=q_text, results=[], response_time_ms=0.0,
+                    status_code=0, error=type(e).__name__,
+                )
+            search_error = _search_error(response)
+            if search_error:
                 errors += 1
-                continue
+            elif not response.results:
+                empty_searches += 1
 
             top_results: list[dict[str, Any]] = []
             query_grades: list[RelevanceGrade] = []
@@ -612,18 +636,25 @@ class RetrievalExecutor:
                 })
 
             valid_scores = [g.score for g in query_grades if not g.error]
-            q_mean = (
-                sum(valid_scores) / len(valid_scores) if valid_scores else 0.0
-            )
+            if valid_scores:
+                graded_queries += 1
+                q_mean = round(sum(valid_scores) / len(valid_scores), 5)
+            elif search_error or query_grades:
+                # The search or every judge call failed: there is no grade.
+                q_mean = None
+            else:
+                q_mean = 0.0
 
             query_details.append({
                 "qid": str(idx),
                 "query_text": q_text,
                 "expected_criteria": q_criteria,
+                "error": search_error,
+                "status_code": response.status_code,
                 "api_results_count": len(response.results),
                 "graded_count": len(query_grades),
                 "response_time_ms": response.response_time_ms,
-                "open_eval_mean_score": round(q_mean, 5),
+                "open_eval_mean_score": q_mean,
                 "top_api_results": top_results,
             })
 
@@ -638,7 +669,13 @@ class RetrievalExecutor:
         search_traces.append(trace)
 
         oe_summary = aggregate_grades(all_grades, method=oe_args.aggregate)
-        all_results: dict[str, Any] = {task_label: oe_summary.to_dict()}
+        all_results: dict[str, Any] = {task_label: {
+            **oe_summary.to_dict(),
+            "open_eval_total_queries": len(query_details),
+            "open_eval_graded_queries": graded_queries,
+            "open_eval_search_error_count": errors,
+            "open_eval_empty_search_count": empty_searches,
+        }}
 
         summary = SummaryModel(
             task_id=self.input_args.task_id or str(uuid.uuid4())[:8],
@@ -695,9 +732,11 @@ class RetrievalExecutor:
         save_json(detailed, output_dir, "detailed_results.json")
 
         logger.info(
-            "Standalone open eval complete: mean_score=%.4f (%d queries). "
+            "Standalone open eval complete: mean_score=%.4f "
+            "(%d of %d queries graded, %d searches failed, %d found nothing). "
             "Results saved to: %s",
-            oe_summary.mean_score, len(query_details), output_dir,
+            oe_summary.mean_score, graded_queries, len(query_details),
+            errors, empty_searches, output_dir,
         )
         self.summary = summary
         return summary

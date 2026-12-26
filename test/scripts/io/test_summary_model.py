@@ -315,6 +315,26 @@ class TestSummaryModel:
         assert result["metrics_score"]["field1"]["summary"]["Metric1"] == 8.5
         assert result["metrics_score"]["field1"]["overall_average"] == 8.5
 
+    def test_to_dict_with_plain_values(self):
+        """Retrieval evaluations store final values, not score statistics."""
+        summary = SummaryModel()
+        summary.add_metric_score("field1", "Metric1", 8.0)
+        summary.add_metric_score("field1", "Metric2", 5.0)
+        summary.calculate_metrics_score_averages()
+        summary.metrics_score_stats["retrieval"] = {
+            "ndcg_at_10": 0.61, "errors": 3, "groups": {"a": {"ndcg_at_10": 0.5}},
+        }
+
+        scores = summary.to_dict()["metrics_score"]
+
+        assert scores["retrieval"] == {
+            "stats": {"ndcg_at_10": 0.61, "errors": 3, "groups": {"a": {"ndcg_at_10": 0.5}}},
+            "summary": {"ndcg_at_10": 0.61, "errors": 3},
+        }
+        assert scores["field1"]["summary"] == {"Metric1": 8.0, "Metric2": 5.0}
+        assert scores["field1"]["overall_average"] == 6.5
+        assert summary.get_metrics_score_overall_average("retrieval") == 0.0
+
     def test_to_dict_without_scores(self):
         """测试 to_dict() 在没有分数时的输出"""
         summary = SummaryModel(

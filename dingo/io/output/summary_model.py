@@ -223,10 +223,14 @@ class SummaryModel(BaseModel):
         """
         if field_key not in self.metrics_score_stats:
             return {}
-        return {
-            metric_name: stats.get('score_average', 0.0)
-            for metric_name, stats in self.metrics_score_stats[field_key].items()
-        }
+        summary = {}
+        for metric_name, stats in self.metrics_score_stats[field_key].items():
+            if not isinstance(stats, dict):
+                # Retrieval evaluations store the final value itself.
+                summary[metric_name] = stats
+            elif 'score_average' in stats:
+                summary[metric_name] = stats['score_average']
+        return summary
 
     def get_metrics_score_overall_average(self, field_key: str) -> float:
         """
@@ -244,8 +248,9 @@ class SummaryModel(BaseModel):
             return 0.0
 
         averages = [
-            stats.get('score_average', 0.0)
+            stats['score_average']
             for stats in self.metrics_score_stats[field_key].values()
+            if isinstance(stats, dict) and 'score_average' in stats
         ]
         return round(sum(averages) / len(averages), 2) if averages else 0.0
 
@@ -285,14 +290,16 @@ class SummaryModel(BaseModel):
 
         # 如果有指标分数统计，以层级结构添加到输出中（与 type_ratio 结构一致）
         if self.metrics_score_stats:
-            result['metrics_score'] = {
-                field_key: {
+            result['metrics_score'] = {}
+            for field_key, metrics in self.metrics_score_stats.items():
+                entry = {
                     'stats': metrics,
                     'summary': self.get_metrics_score_summary(field_key),
-                    'overall_average': self.get_metrics_score_overall_average(field_key)
                 }
-                for field_key, metrics in self.metrics_score_stats.items()
-            }
+                # Plain values can be rates and counts, which have no common average.
+                if all(isinstance(stats, dict) for stats in metrics.values()):
+                    entry['overall_average'] = self.get_metrics_score_overall_average(field_key)
+                result['metrics_score'][field_key] = entry
 
         if self.token_usage_stats:
             result['token_usage'] = self.token_usage_stats

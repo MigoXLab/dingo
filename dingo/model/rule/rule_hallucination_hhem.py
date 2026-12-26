@@ -84,6 +84,8 @@ class RuleHallucinationHHEM(BaseRule):
     @classmethod
     def load_model(cls):
         """Load the MiniCheck-Flan-T5-Large model and tokenizer."""
+        # The model does not depend on the config, so configured subclasses share it.
+        shared = RuleHallucinationHHEM
         if cls.model is None:
             with cls._load_lock:
                 if cls.model is not None:
@@ -96,18 +98,18 @@ class RuleHallucinationHHEM(BaseRule):
                     # needed, and it loads on any modern transformers version.
                     try:
                         # Prefer offline / cached load first
-                        cls.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        shared.model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
-                        cls.tokenizer = AutoTokenizer.from_pretrained(
+                        shared.tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
                     except Exception:
                         # Fall back to downloading from the Hub
-                        cls.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        shared.model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id,
                         )
-                        cls.tokenizer = AutoTokenizer.from_pretrained(
+                        shared.tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id,
                         )
                     cls.model.eval()

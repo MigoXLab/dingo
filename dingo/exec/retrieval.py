@@ -14,6 +14,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -61,16 +62,18 @@ def _tqdm_or_none(iterable=None, **kwargs):
 def _search_error(response: SearchResponse) -> str | None:
     """Return why a search failed, or None if it worked.
 
-    Backends report status 0 when the request itself failed, sometimes with an
-    empty message.
+    The answer is logged and saved with the results. Messages of failed
+    requests can quote the URL or a header, which may hold the API key, so
+    query strings and header values are cut out.
     """
-    if response.error is None:
+    status = response.status_code
+    if not response.error and 0 < status < 400:
         return None
-    if response.status_code == 0:
-        return "search got no usable response"
-    if response.error or response.status_code != 200:
-        return response.error or f"search failed (status {response.status_code})"
-    return None
+    message = re.sub(r"\?[^\s'\"]*=[^\s'\"]*", "?[redacted]", response.error or "")
+    message = re.sub(r"(header value:?).*", r"\1 [redacted]", message, flags=re.DOTALL)
+    if message:
+        return message
+    return f"search failed (status {status})" if status else "search got no usable response"
 
 
 @Executor.register("retrieval")
@@ -603,13 +606,13 @@ class RetrievalExecutor:
             try:
                 response = client.search(q_text, limit=ra.limit)
             except Exception as e:
-                logger.warning("Search failed for query %d: %s", idx, e)
                 response = SearchResponse(
                     query=q_text, results=[], response_time_ms=0.0,
-                    status_code=0, error=type(e).__name__,
+                    status_code=0, error=f"{type(e).__name__}: {e}",
                 )
             search_error = _search_error(response)
             if search_error:
+                logger.warning("Search failed for query %d: %s", idx, search_error)
                 errors += 1
             elif not response.results:
                 empty_searches += 1

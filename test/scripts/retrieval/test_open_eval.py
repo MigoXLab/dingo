@@ -503,7 +503,7 @@ class TestStandaloneOpenEvalFailures:
         summary, metrics, trace = self._run(tmp_path, monkeypatch, plan)
         assert summary.score == 0.0
         assert trace["errors"] == metrics["open_eval_search_error_count"] == 2
-        assert [q["error"] for q in trace["queries"]] == ["search got no usable response"] * 2
+        assert [q["error"] for q in trace["queries"]] == ["no key"] * 2
         assert metrics["open_eval_graded_queries"] == 0
         assert [q["open_eval_mean_score"] for q in trace["queries"]] == [None, None]
 
@@ -512,17 +512,19 @@ class TestStandaloneOpenEvalFailures:
         summary, metrics, trace = self._run(tmp_path, monkeypatch, plan)
         assert summary.total == 3
         assert [q["qid"] for q in trace["queries"]] == ["0", "1", "2"]
-        assert [q["error"] for q in trace["queries"]] == [None] + ["search got no usable response"] * 2
+        assert [q["error"] for q in trace["queries"]] == [None, "RuntimeError: boom", "TimeoutError: "]
         assert [q["open_eval_mean_score"] for q in trace["queries"]] == [0.5, None, None]
         assert trace["errors"] == metrics["open_eval_search_error_count"] == 2
 
+    @pytest.mark.parametrize("message", ["", None])
     @pytest.mark.parametrize("status_code, error, errors, mean", [
         (0, "search got no usable response", 1, None),
+        (400, "search failed (status 400)", 1, None),
         (503, "search failed (status 503)", 1, None),
         (200, None, 0, 0.0),
     ])
-    def test_empty_error_message(self, tmp_path, monkeypatch, status_code, error, errors, mean):
-        _, _, trace = self._run(tmp_path, monkeypatch, {"q": self._failed("", status_code)})
+    def test_no_error_message(self, tmp_path, monkeypatch, message, status_code, error, errors, mean):
+        _, _, trace = self._run(tmp_path, monkeypatch, {"q": self._failed(message, status_code)})
         assert trace["errors"] == errors
         assert trace["queries"][0]["error"] == error
         assert trace["queries"][0]["open_eval_mean_score"] == mean
@@ -536,3 +538,28 @@ class TestStandaloneOpenEvalFailures:
         assert trace["queries"][0]["error"] == "HTTP 429: Too Many Requests"
         assert trace["errors"] == metrics["open_eval_search_error_count"] == 1
         assert metrics["open_eval_graded_queries"] == 1
+
+    @pytest.mark.parametrize("raised", [False, True])
+    @pytest.mark.parametrize("message, saved", [
+        ("HTTPSConnectionPool(host='h.org', port=443): Max retries exceeded with url: "
+         "/works?search=a+b&api_key=S3CRET&per_page=5 (Caused by ConnectTimeoutError('timed out'))",
+         "HTTPSConnectionPool(host='h.org', port=443): Max retries exceeded with url: "
+         "/works?[redacted] (Caused by ConnectTimeoutError('timed out'))"),
+        ("Invalid URL 'h.org/search?api_key=S3CRET': No scheme supplied",
+         "Invalid URL 'h.org/search?[redacted]': No scheme supplied"),
+        ("Invalid leading whitespace, reserved character(s), or return character(s) in header value: 'Bearer S3CRET\\n'",
+         "Invalid leading whitespace, reserved character(s), or return character(s) in header value: [redacted]"),
+        ("Expecting value: line 1 column 1 (char 0)", "Expecting value: line 1 column 1 (char 0)"),
+        ("Which index? None is configured", "Which index? None is configured"),
+    ])
+    def test_reason_is_logged_and_saved_without_the_key(self, tmp_path, monkeypatch, caplog, raised, message, saved):
+        step = RuntimeError(message) if raised else self._failed(message, 0)
+        with caplog.at_level("WARNING"):
+            summary, _, trace = self._run(tmp_path, monkeypatch, {"q": step})
+        saved = f"RuntimeError: {saved}" if raised else saved
+        assert trace["queries"][0]["error"] == saved
+        assert f"Search failed for query 0: {saved}" in caplog.messages
+        assert "S3CRET" not in caplog.text
+        for name in os.listdir(summary.output_path):
+            with open(os.path.join(summary.output_path, name), encoding="utf-8") as f:
+                assert "S3CRET" not in f.read()

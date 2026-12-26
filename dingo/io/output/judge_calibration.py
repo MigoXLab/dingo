@@ -30,22 +30,38 @@ LEGACY_EXECUTION_ERRORS = {
 }
 
 
-def summarize_judge_calibration(lines: Iterable[str]) -> dict:
-    """Read JSONL with one row per planned case and criterion."""
-    return _summarize_panel(_read_panel(lines))
+def summarize_judge_calibration(lines: Iterable[str], baseline: Iterable[str] | None = None) -> dict:
+    """Read JSONL with one row per planned case and criterion.
+
+    ``baseline`` holds the decisions of an older judge on the same cases, to compare with.
+    """
+    return _report(_read_panel(lines), None if baseline is None else _read_panel(baseline))
 
 
-def summarize_dingo_results(lines: Iterable[str], human_field: str, case_id_field: str = "case_id") -> dict:
+def summarize_dingo_results(
+    lines: Iterable[str], human_field: str, case_id_field: str = "case_id", baseline: Iterable[str] | None = None,
+) -> dict:
     """Read the ``all_results.jsonl`` that LocalExecutor writes with ``result_save.merge``.
 
     ``human_field`` and ``case_id_field`` name fields of the evaluated input records.
+    ``baseline`` is the same kind of file from an older judge, to compare with.
     """
-    report = _summarize_panel(_panel_from_dingo_results(lines, human_field, case_id_field))
+    report = _report(
+        _panel_from_dingo_results(lines, human_field, case_id_field),
+        None if baseline is None else _panel_from_dingo_results(baseline, human_field, case_id_field),
+    )
     names = _criterion_names(report["criteria"])
-    return {
-        "criteria": dict(sorted((names[criterion], summary) for criterion, summary in report["criteria"].items())),
-        "disagreements": [{**row, "criterion": names[row["criterion"]]} for row in report["disagreements"]],
-    }
+
+    def rename(part: dict, rows: str) -> dict:
+        return {
+            "criteria": dict(sorted((names[criterion], summary) for criterion, summary in part["criteria"].items())),
+            rows: [{**row, "criterion": names[row["criterion"]]} for row in part[rows]],
+        }
+
+    renamed = rename(report, "disagreements")
+    if baseline is not None:
+        renamed["comparison"] = rename(report["comparison"], "changes")
+    return renamed
 
 
 def _read_rows(lines: Iterable[str]) -> Iterator[tuple[int, dict]]:
@@ -194,6 +210,19 @@ def _judge_decision(metric: str, detail: dict) -> str:
     return "pass"
 
 
+def _report(rows: Iterable[tuple[int, dict]], baseline: Iterable[tuple[int, dict]] | None) -> dict:
+    if baseline is None:
+        return _summarize_panel(rows)
+    rows = list(rows)
+    report = _summarize_panel(rows)
+    try:
+        baseline = list(baseline)
+        _summarize_panel(baseline)  # the same checks as for the new judge
+    except ValueError as error:
+        raise ValueError(f"Baseline: {error}") from error
+    return {**report, "comparison": _compare(baseline, rows)}
+
+
 def _summarize_panel(rows: Iterable[tuple[int, dict]]) -> dict:
     """Count by criterion, which can be any hashable value."""
     counts_by_criterion = {}
@@ -267,3 +296,85 @@ def _wilson_interval(count: int, total: int) -> list[float] | None:
 def _wilson_lower(count: int, total: int) -> float:
     margin = Z_95 * math.sqrt(count * (total - count) / total + Z_95 ** 2 / 4)
     return (count + Z_95 ** 2 / 2 - margin) / (total + Z_95 ** 2)
+
+
+def _compare(old_rows: list[tuple[int, dict]], new_rows: list[tuple[int, dict]]) -> dict:
+    """Compare two judges on the same cases, criteria and human labels. Any difference in those is refused."""
+    old_by_key = {(row["criterion"], row["case_id"]): row for _, row in old_rows}
+    new_keys = {(row["criterion"], row["case_id"]) for _, row in new_rows}
+    counts_by_criterion = {}
+    changes = []
+    for line_number, row in new_rows:
+        case, criterion, human, new = row["case_id"], row["criterion"], row["human"], row.get("judge")
+        baseline = old_by_key.get((criterion, case))
+        if baseline is None:
+            raise ValueError(f"Line {line_number}: {_describe(row)} is not in the baseline")
+        if baseline["human"] != human:
+            raise ValueError(f"Line {line_number}: {_describe(row)} has the human label '{human}', but '{baseline['human']}' in the baseline")
+        old = baseline.get("judge")
+        # True if the judge agrees with the human label, None if it made no judgement
+        old_right, new_right = (judge == human if judge in HUMAN_LABELS else None for judge in (old, new))
+        counts_by_criterion.setdefault(criterion, Counter())[human, old_right, new_right] += 1
+        if {old_right, new_right} == {True, False}:
+            change = "fixed" if new_right else "broken"
+            changes.append({"case_id": case, "criterion": criterion, "human": human, "old": old, "new": new, "change": change})
+    for line_number, row in old_rows:
+        if (row["criterion"], row["case_id"]) not in new_keys:
+            raise ValueError(f"Baseline: Line {line_number}: {_describe(row)} is not in the new results")
+    return {
+        "criteria": {name: _comparison(counts) for name, counts in sorted(counts_by_criterion.items())},
+        "changes": changes,
+    }
+
+
+def _describe(row: dict) -> str:
+    criterion = row["criterion"]
+    if not isinstance(criterion, str):
+        criterion = "{}[{}]".format(*criterion)
+    return f"case '{row['case_id']}', criterion '{criterion}'"
+
+
+def _comparison(counts: Counter) -> dict:
+    def total(old_right: bool | None, new_right: bool | None) -> int:
+        return sum(counts[human, old_right, new_right] for human in HUMAN_LABELS)
+
+    both_right, both_wrong = total(True, True), total(False, False)
+    fixed, broken = total(False, True), total(True, False)
+    p_value = _mcnemar_p_value(fixed, broken)
+    if p_value >= 0.05:
+        result = "no difference shown"
+    else:
+        result = f"new judge agrees {'more' if fixed > broken else 'less'} often on the cases both scored"
+    return {
+        "planned": sum(counts.values()),
+        "scored_by_both": both_right + both_wrong + fixed + broken,
+        "scored_by_old_only": total(True, None) + total(False, None),
+        "scored_by_new_only": total(None, True) + total(None, False),
+        "scored_by_neither": total(None, None),
+        # The rest counts only cases that both judges scored.
+        "old_agreed": both_right + broken,
+        "new_agreed": both_right + fixed,
+        "fixed": fixed,
+        "fixed_false_passes": counts["fail", False, True],
+        "fixed_false_fails": counts["pass", False, True],
+        "broken": broken,
+        "added_false_passes": counts["fail", True, False],
+        "added_false_fails": counts["pass", True, False],
+        "p_value": p_value,
+        "result": result,
+    }
+
+
+def _mcnemar_p_value(fixed: int, broken: int) -> float:
+    """Return the two-sided exact McNemar p value.
+
+    This is the chance of a split at least this uneven if every changed case were as
+    likely to be fixed as broken.
+    """
+    changed = fixed + broken
+    ways = tail = 1
+    for index in range(min(fixed, broken)):
+        ways = ways * (changed - index) // (index + 1)
+        tail += ways
+    # Whole numbers up to this single division, so many cases neither overflow nor round.
+    return min(1.0, 2 * tail / 2 ** changed)

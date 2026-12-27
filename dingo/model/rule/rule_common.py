@@ -1721,7 +1721,7 @@ class RuleNoPunc(BaseRule):
         for paragraph in paragraphs:
             if len(paragraph.strip()) == 0:
                 continue
-            sentences = re.split("[–.!?,;•/|…]", paragraph)
+            sentences = re.split("[–.!?,;•/|…،؛؟。！？，；、]", paragraph)
             for sentence in sentences:
                 words = sentence.split()
                 word_count = len(words)

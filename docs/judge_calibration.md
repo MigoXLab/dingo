@@ -22,6 +22,46 @@ The interval treats every row of a criterion as an independent case. If rows are
 
 Review coverage alongside the rates. The command grades the supplied panel and makes no model calls.
 
+## Comparing two judges
+
+After a change to the prompt or the model, `--baseline` shows whether the new judge is better on the same cases:
+
+```shell
+dingo calibrate-judge --input new.jsonl --baseline old.jsonl
+```
+
+`--input` is the new judge and `--baseline` the old one. The usual report on the new judge gets one more key, `comparison`. For 40 invoices, of which the old judge got 31 right and the new one 38, `comparison.criteria` holds:
+
+```json
+"amount_grounded": {
+  "planned": 40,
+  "scored_by_both": 40,
+  "scored_by_old_only": 0,
+  "scored_by_new_only": 0,
+  "scored_by_neither": 0,
+  "old_agreed": 31,
+  "new_agreed": 38,
+  "fixed": 8,
+  "fixed_false_passes": 6,
+  "fixed_false_fails": 2,
+  "broken": 1,
+  "added_false_passes": 1,
+  "added_false_fails": 0,
+  "p_value": 0.0390625,
+  "result": "new judge agrees more often on the cases both scored"
+}
+```
+
+`fixed` counts cases that only the new judge got right, and `broken` cases that only the old one got right. `comparison.changes` lists them with their case IDs.
+
+`p_value` is the two-sided exact McNemar test: how often a split at least as uneven as 8 to 1 would come up if each changed case were as likely to be fixed as broken. `result` names a direction only if it is below 0.05. With 6 fixed and 1 broken it is 0.125, so the result is `no difference shown`. That does not mean that the judges are equally good: with fewer than 6 changed cases no difference can be shown at all.
+
+- `result` is about the total. Compare `fixed_false_passes` with `added_false_passes`: a judge can agree more often and still let more bad answers through.
+- Only cases with a pass or fail from both judges are tested. The others are counted in `scored_by_old_only`, `scored_by_new_only` and `scored_by_neither`. Look at these first: a judge that abstains on the cases it would get wrong can look better on the rest.
+- Both files need the same cases, criteria and human labels, in any order. Otherwise the command names the first difference and exits with code 1. A completed comparison exits with 0, whatever the result.
+- Related rows make the p value too small, as they do for the intervals. Each criterion is a test of its own: the more criteria you compare, the more likely one falls below 0.05 by chance.
+- `--human-field` and `--case-id-field` apply to both files. Both runs need the same metrics on the same fields, because these are the criteria.
+
 ## Reading Dingo's own results
 
 `--human-field` reads the `all_results.jsonl` that `dingo eval` writes, so no panel has to be prepared. Dingo writes that file only with `result_save.merge: true` (and the default `bad: true`). Both `raw: true` and `raw: false` files work.
@@ -43,7 +83,7 @@ dingo calibrate-judge --input path/to/run/all_results.jsonl --human-field human 
 
 `--case-id-field` defaults to `case_id`. The human label must be `pass` or `fail` in every record. A case ID can be a string or an integer. Every metric in the file is compared with the same label, so read only the criteria that the label is about.
 
-The criterion is the metric name. If the file has the same metric under more than one field key of `eval_details`, the key is added, as in `RuleColonEnd[title]`. If two of these names would be equal, for example because a custom metric is itself called `RuleColonEnd[title]`, both are written as a JSON pair of metric and field key: `["RuleColonEnd", "title"]` and `["RuleColonEnd[title]", "answer"]`. The names do not depend on the order of the rows. The same metric twice under one field key (for example two judge models) is rejected, because the saved results do not tell the two apart.
+The criterion is the metric name. If the file has the same metric under more than one field key of `eval_details`, the key is added, as in `RuleColonEnd[title]`. If two of these names would be equal, for example because a custom metric is itself called `RuleColonEnd[title]`, both are written as a JSON pair of metric and field key: `["RuleColonEnd", "title"]` and `["RuleColonEnd[title]", "answer"]`. The names do not depend on the order of the rows. The same metric twice under one field key (for example two judge models) is rejected, because the saved results do not tell the two apart. Save one file per judge and [compare them](#comparing-two-judges).
 
 The first matching row decides the judge label:
 

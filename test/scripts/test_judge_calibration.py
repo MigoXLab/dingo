@@ -1,5 +1,6 @@
 import itertools
 import json
+import math
 
 import pytest
 
@@ -7,7 +8,7 @@ from dingo.config import InputArgs
 from dingo.exec import LocalExecutor
 from dingo.io import ResultInfo
 from dingo.io.output.eval_detail import EvalDetail
-from dingo.io.output.judge_calibration import _criterion_names, summarize_dingo_results, summarize_judge_calibration
+from dingo.io.output.judge_calibration import _criterion_names, _mcnemar_p_value, summarize_dingo_results, summarize_judge_calibration
 from dingo.model.llm.agent_eval.llm_agent_plan_quality import LLMAgentPlanQuality
 from dingo.model.llm.base_openai import BaseOpenAI
 from dingo.model.llm.llm_custom_metric import LLMCustomMetric
@@ -545,3 +546,217 @@ def test_criterion_names_are_always_unique():
             names = _criterion_names(criteria)
             assert set(names) == set(criteria)
             assert len(set(names.values())) == size, criteria
+
+
+# 40 invoices by (human, old judge, new judge). The old judge is right on 30 + 1, the new one on 30 + 8.
+INVOICES = {
+    ("pass", "pass", "pass"): 17, ("fail", "fail", "fail"): 13,  # both right
+    ("fail", "pass", "fail"): 6, ("pass", "fail", "pass"): 2,  # fixed
+    ("fail", "fail", "pass"): 1,  # broken
+    ("fail", "pass", "pass"): 1,  # both wrong
+}
+
+
+def _two_panels(cases, criterion="amount_grounded"):
+    """Turn ``{(human, old, new): number of cases}`` into the lines of the old and the new panel."""
+    decisions = [key for key, number in cases.items() for _ in range(number)]
+    return tuple(
+        [
+            json.dumps({"case_id": f"invoice-{index:02}", "criterion": criterion, "human": row[0], "judge": row[judge]})
+            for index, row in enumerate(decisions, 1)
+        ]
+        for judge in (1, 2)
+    )
+
+
+def _compare(cases):
+    old, new = _two_panels(cases)
+    comparison = summarize_judge_calibration(new, old)["comparison"]
+    return comparison["criteria"]["amount_grounded"], comparison["changes"]
+
+
+def _calibrate_cli(monkeypatch, *arguments):
+    monkeypatch.setattr("sys.argv", ["dingo", "calibrate-judge", *map(str, arguments)])
+    main()
+
+
+def test_cli_compares_two_judges(tmp_path, monkeypatch, capsys):
+    old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
+    for path, lines in zip((old, new), _two_panels(INVOICES)):
+        path.write_text("\n".join(lines), encoding="utf-8")
+    _calibrate_cli(monkeypatch, "--input", new)
+    alone = capsys.readouterr().out
+    _calibrate_cli(monkeypatch, "--input", new, "--baseline", old)
+    compared = capsys.readouterr().out
+
+    # The report on the new judge stays as it is; the comparison comes after it.
+    assert compared.startswith(alone.removesuffix("\n}\n") + ",\n  \"comparison\": {")
+    comparison = json.loads(compared)["comparison"]
+    assert (comparison["old_judge"], comparison["new_judge"]) == (str(old), str(new))
+    assert comparison["criteria"] == {
+        "amount_grounded": {
+            "planned": 40, "scored_by_both": 40, "scored_by_old_only": 0, "scored_by_new_only": 0, "scored_by_neither": 0,
+            "old_agreed": 31, "new_agreed": 38,
+            "fixed": 8, "fixed_false_passes": 6, "fixed_false_fails": 2,
+            "broken": 1, "added_false_passes": 1, "added_false_fails": 0,
+            "p_value": 20 / 512,  # by hand: 2 * (1 + 9) / 2 ** 9
+            "result": "new judge agrees more often on the cases both scored",
+        }
+    }
+    assert [(row["case_id"], row["change"]) for row in comparison["changes"]] == [
+        *((f"invoice-{number}", "fixed") for number in range(31, 39)), ("invoice-39", "broken"),
+    ]
+    assert comparison["changes"][-1] == {
+        "case_id": "invoice-39", "criterion": "amount_grounded", "human": "fail", "old": "fail", "new": "pass", "change": "broken",
+    }
+
+
+@pytest.mark.parametrize("fixed, broken, p_value, result", [
+    (8, 1, 20 / 512, "new judge agrees more often on the cases both scored"),
+    (1, 8, 20 / 512, "new judge agrees less often on the cases both scored"),
+    (6, 1, 16 / 128, "no difference shown"),
+    (5, 0, 2 / 32, "no difference shown"),
+    (6, 0, 2 / 64, "new judge agrees more often on the cases both scored"),
+    (5, 5, 1, "no difference shown"),  # same score, ten different decisions
+    (0, 0, 1, "no difference shown"),
+])
+def test_comparison_says_no_more_than_the_changed_cases_show(fixed, broken, p_value, result):
+    comparison, changes = _compare({
+        ("pass", "pass", "pass"): 20, ("fail", "pass", "pass"): 3,
+        ("fail", "pass", "fail"): fixed, ("fail", "fail", "pass"): broken,
+    })
+    assert (comparison["fixed"], comparison["broken"]) == (fixed, broken)
+    assert (comparison["old_agreed"], comparison["new_agreed"]) == (20 + broken, 20 + fixed)
+    assert (comparison["p_value"], comparison["result"]) == (p_value, result)
+    assert [row["change"] for row in changes] == ["fixed"] * fixed + ["broken"] * broken
+
+
+def test_same_judge_twice_shows_no_difference():
+    lines, _ = _two_panels(INVOICES)
+    comparison = summarize_judge_calibration(lines, lines)["comparison"]
+    result = comparison["criteria"]["amount_grounded"]
+    assert (result["fixed"], result["broken"], result["p_value"], result["result"]) == (0, 0, 1, "no difference shown")
+    assert comparison["changes"] == []
+
+
+@pytest.mark.parametrize("no_judgement", ["abstain", "error", "missing", None])
+def test_a_judge_does_not_get_better_by_not_answering(no_judgement):
+    old, new = _two_panels({("pass", "pass", "pass"): 31, ("fail", "pass", no_judgement): 9})
+    report = summarize_judge_calibration(new, old)
+    # Alone, the new judge looks perfect: 31 of 31 instead of 31 of 40.
+    assert report["criteria"]["amount_grounded"]["agreement_rate"] == 1
+    result = report["comparison"]["criteria"]["amount_grounded"]
+    assert (result["planned"], result["scored_by_both"], result["scored_by_old_only"]) == (40, 31, 9)
+    assert (result["old_agreed"], result["new_agreed"], result["fixed"], result["broken"]) == (31, 31, 0, 0)
+    assert (result["p_value"], result["result"]) == (1, "no difference shown")
+
+
+def test_cases_without_two_judgements_are_counted_and_not_tested():
+    result, changes = _compare({
+        ("pass", "pass", "error"): 1, ("fail", "pass", "abstain"): 2,
+        ("pass", "missing", "pass"): 3, ("fail", "error", "pass"): 1,
+        ("fail", "abstain", None): 5,
+    })
+    counted = [result[f"scored_by_{who}"] for who in ("both", "old_only", "new_only", "neither")]
+    assert (result["planned"], counted) == (12, [0, 3, 4, 5])
+    assert (result["old_agreed"], result["new_agreed"], result["p_value"], changes) == (0, 0, 1, [])
+
+
+def test_result_covers_only_the_cases_both_judges_scored():
+    # Each judge is right on six cases. The new one abstains on the six that the old one got right.
+    result, _ = _compare({("fail", "pass", "fail"): 6, ("fail", "fail", "abstain"): 6})
+    assert (result["scored_by_both"], result["scored_by_old_only"], result["fixed"], result["broken"]) == (6, 6, 6, 0)
+    assert result["result"] == "new judge agrees more often on the cases both scored"
+
+
+def test_comparison_splits_the_changes_by_kind():
+    # Fewer false fails in exchange for more false passes.
+    result, _ = _compare({("pass", "pass", "pass"): 10, ("pass", "fail", "pass"): 12, ("fail", "fail", "pass"): 3})
+    kinds = ("fixed_false_passes", "fixed_false_fails", "added_false_passes", "added_false_fails")
+    assert [result[kind] for kind in kinds] == [0, 12, 3, 0]
+    assert result["p_value"] == 1152 / 2 ** 15  # by hand: 2 * (1 + 15 + 105 + 455) / 2 ** 15
+
+    result, _ = _compare({("fail", "pass", "fail"): 2, ("pass", "pass", "fail"): 4})
+    assert [result[kind] for kind in kinds] == [2, 0, 0, 4]
+
+
+def test_criteria_are_compared_separately_and_in_any_row_order():
+    old_amount, new_amount = _two_panels({("fail", "pass", "fail"): 6})
+    old_source, new_source = _two_panels({("fail", "fail", "pass"): 6}, "source_grounded")
+    comparison = summarize_judge_calibration(new_amount + new_source, (old_amount + old_source)[::-1])["comparison"]
+    assert {name: (result["fixed"], result["broken"], result["result"]) for name, result in comparison["criteria"].items()} == {
+        "amount_grounded": (6, 0, "new judge agrees more often on the cases both scored"),
+        "source_grounded": (0, 6, "new judge agrees less often on the cases both scored"),
+    }
+
+
+def _panel_row(case_id="A", criterion="c", human="pass", judge="pass"):
+    return json.dumps({"case_id": case_id, "criterion": criterion, "human": human, "judge": judge})
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ([_panel_row()], [_panel_row(), _panel_row("B")], "Line 2: case 'B', criterion 'c' is not in the baseline"),
+    ([_panel_row(), _panel_row("B")], [_panel_row()], "Baseline: Line 2: case 'B', criterion 'c' is not in the new results"),
+    ([_panel_row()], [_panel_row(criterion="d")], "Line 1: case 'A', criterion 'd' is not in the baseline"),
+    ([_panel_row()], [_panel_row(human="fail")], "Line 1: case 'A', criterion 'c' has the human label 'fail', but 'pass' in the baseline"),
+    ([_panel_row()] * 2, [_panel_row()], "Baseline: Line 2: duplicate case_id and criterion"),
+    ([_panel_row()], [_panel_row()] * 2, "Line 2: duplicate case_id and criterion"),
+    ([], [_panel_row()], "Baseline: The calibration panel has no cases"),
+])
+def test_panels_that_do_not_match_are_refused(tmp_path, monkeypatch, capsys, old, new, message):
+    for name, lines in (("old", old), ("new", new)):
+        (tmp_path / name).write_text("\n".join(lines), encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        _calibrate_cli(monkeypatch, "--input", tmp_path / "new", "--baseline", tmp_path / "old")
+    assert error.value.code == 1
+    assert capsys.readouterr() == ("", f"Invalid calibration panel: {message}\n")
+
+
+def test_cli_names_a_baseline_that_cannot_be_read(tmp_path, monkeypatch, capsys):
+    (tmp_path / "new").write_text(_panel_row(), encoding="utf-8")
+    with pytest.raises(SystemExit) as error:
+        _calibrate_cli(monkeypatch, "--input", tmp_path / "new", "--baseline", tmp_path / "old")
+    assert error.value.code == 3
+    assert str(tmp_path / "old") in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("raw", [True, False])
+def test_cli_compares_two_files_dingo_writes(run_dingo, tmp_path, monkeypatch, capsys, raw):
+    # By hand: A is fixed, B broken, C right twice; the new judge gives no usable reply for D.
+    run_dingo([("A", "fail", PASS), ("B", "pass", PASS), ("C", "pass", PASS), ("D", "fail", PASS)], name="old", raw=raw)
+    run_dingo([("D", "fail", UNPARSEABLE), ("C", "pass", PASS), ("B", "pass", FAIL), ("A", "fail", FAIL)], name="new", raw=raw)
+    paths = [tmp_path / name / "all_results.jsonl" for name in ("new", "old")]
+    capsys.readouterr()
+    _calibrate_cli(monkeypatch, "--input", paths[0], "--baseline", paths[1], "--human-field", "human")
+    comparison = json.loads(capsys.readouterr().out)["comparison"]
+    result = comparison["criteria"][JUDGE]
+    assert (result["scored_by_both"], result["scored_by_old_only"], result["fixed"], result["broken"]) == (3, 1, 1, 1)
+    assert {(row["case_id"], row["criterion"], row["change"]) for row in comparison["changes"]} == {
+        ("A", JUDGE, "fixed"), ("B", JUDGE, "broken"),
+    }
+
+
+def test_dingo_results_are_compared_by_metric_and_field():
+    def row(status):
+        details = {field: [EvalDetail(metric=metric, status=status).model_dump()] for metric, field in pairs}
+        return json.dumps({"raw_data": {"case_id": "A", "human": "pass"}, "eval_details": details})
+
+    pairs = [("M", "a"), ("M", "b"), ("M[a]", "c")]
+    comparison = summarize_dingo_results([row(False)], "human", baseline=[row(True)])["comparison"]
+    names = ["M[b]", '["M", "a"]', '["M[a]", "c"]']
+    assert list(comparison["criteria"]) == names
+    assert sorted(change["criterion"] for change in comparison["changes"]) == names
+
+    # The report calls both of these "M", but the metric ran on another field.
+    with pytest.raises(ValueError, match=r"Line 1: case 'A', criterion 'M\[b\]' is not in the baseline"):
+        summarize_dingo_results([_row("A", ("M", "b"))], "human", baseline=[_row("A", ("M", "a"))])
+
+
+def test_p_value_is_exact_for_few_and_many_changes():
+    for fixed, broken in [(0, 1), (3, 9), (40, 23), (560, 440), (440, 560)]:
+        changed = fixed + broken
+        tail = sum(math.comb(changed, count) for count in range(min(fixed, broken) + 1))
+        assert _mcnemar_p_value(fixed, broken) == 2 * tail / 2 ** changed
+    # 2 ** 10000 does not fit in a float. The normal approximation is close for so many changes.
+    assert _mcnemar_p_value(5200, 4800) == pytest.approx(math.erfc(399 / math.sqrt(2 * 10000)), rel=0.01)
+    assert _mcnemar_p_value(5000, 5000) == 1

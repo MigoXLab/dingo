@@ -21,6 +21,9 @@ class TestNormalizeTitle:
     def test_unicode(self):
         assert normalize_title("über") == "uber"
 
+    def test_non_latin_title(self):
+        assert normalize_title("中文_检索：基准！") == "中文检索基准"
+
 
 class TestStripDPrefix:
     def test_with_prefix(self):
@@ -140,6 +143,14 @@ class TestResolveHit:
         assert cid == "d123"
         assert src == "title_fallback"
         assert score is None
+
+    def test_title_fallback_distinguishes_mixed_script_titles(self):
+        title_index = {normalize_title("BERT 中文检索"): ["d123"]}
+        hit = {"paper_id": "external", "title": "BERT 文本分类"}
+        assert resolve_hit(hit, title_index, self.corpus_ids) == ("", "unmatched", None)
+
+        hit["title"] = "bert：中文检索"
+        assert resolve_hit(hit, title_index, self.corpus_ids) == ("d123", "title_fallback", None)
 
     def test_unmatched(self):
         hit = {"paper_id": "999", "title": "Unknown Paper"}

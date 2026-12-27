@@ -586,6 +586,8 @@ Answer Relevancy = (1/N) × Σ cosine_sim(E_gi, E_o)
 - 分母: 生成的问题数量 N，用于计算平均值
 ```
 
+所有回复都把答案标为不置可否时得 0 分。除此之外，只要有一个回复缺少 `question`，或某个 `noncommittal` 不是 0 或 1，就记为执行错误，不给分数。
+
 **输入要求**:
 - `user_input`: 用户问题
 - `response`: RAG系统生成的答案

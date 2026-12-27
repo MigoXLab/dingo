@@ -15,6 +15,7 @@ pytest test/scripts/model/llm/test_rag_metrics.py -v
 import json
 from fractions import Fraction
 from itertools import product
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -26,6 +27,7 @@ from dingo.io import Data
 from dingo.io.output.eval_detail import TokenUsage
 from dingo.model.llm.base import LLMCallResult
 from dingo.model.llm.rag import llm_rag_faithfulness as faithfulness_module
+from dingo.model.llm.rag.llm_rag_answer_relevancy import LLMRAGAnswerRelevancy
 from dingo.model.llm.rag.llm_rag_context_precision import LLMRAGContextPrecision
 from dingo.model.llm.rag.llm_rag_context_recall import LLMRAGContextRecall
 from dingo.model.llm.rag.llm_rag_context_relevancy import LLMRAGContextRelevancy
@@ -427,6 +429,116 @@ class TestPlainSpellingsCount:
         result = LLMRAGContextRecall.process_response('{"classifications": []}')
 
         assert (result.score, result.status) == (0, True)
+
+
+def _question(mark, question="问题"):
+    return json.dumps({"question": question, "noncommittal": mark}, ensure_ascii=False)
+
+
+# 与 "问题" 的余弦相似度依次为 1、0.6、0
+EMBEDDINGS = {"问题": [1, 0], "相近": [3, 4], "无关": [0, 1]}
+
+
+@pytest.fixture
+def relevancy(monkeypatch):
+    """用给定的回复代替判官，用 EMBEDDINGS 代替 Embedding 服务；返回 (EvalDetail, 判官调用次数, Embedding 调用次数)"""
+    def create(model, input):
+        embedded.append(input)
+        texts = [input] if isinstance(input, str) else input
+        return SimpleNamespace(data=[SimpleNamespace(embedding=EMBEDDINGS[text]) for text in texts])
+
+    embedded = []
+    client = SimpleNamespace(embeddings=SimpleNamespace(create=create))
+    monkeypatch.setattr(LLMRAGAnswerRelevancy, "embedding_model", {"model_name": "e", "client": client})
+    monkeypatch.setattr(LLMRAGAnswerRelevancy, "strictness", 3)
+
+    def run(*replies, **config):
+        embedded.clear()
+        left = iter(replies)
+        calls = _judge(monkeypatch, LLMRAGAnswerRelevancy, lambda prompt: next(left))
+        monkeypatch.setattr(LLMRAGAnswerRelevancy, "dynamic_config", EvaluatorLLMArgs(**config))
+        result = LLMRAGAnswerRelevancy.eval(Data(data_id="t", prompt="问题", content="答案"))
+        return result, len(calls), len(embedded)
+
+    return run
+
+
+class TestAnswerRelevancy:
+    """测试 Answer Relevancy 指标"""
+
+    @pytest.mark.parametrize("no", [0, False, 0.0, "0", "false", "False"])
+    def test_a_committed_answer_is_scored_by_similarity(self, relevancy, no):
+        result, _, _ = relevancy(*[_question(no)] * 3)
+
+        assert (result.score, result.status) == (10, False)
+        assert result.label == ["QUALITY_GOOD.ANSWER_RELEVANCY_PASS"]
+        assert "(不置可否的回答)" not in result.reason[0]
+        assert "是否所有回答都不置可否: 否" in result.reason[0]
+        assert result.usage.total_tokens == 45
+
+        result, _, _ = relevancy(_question(no), _question(no, "相近"), _question(no, "无关"))
+        assert result.score == pytest.approx(5.33, abs=0.005)  # (1 + 0.6 + 0) / 3
+
+        result, _, _ = relevancy(_question(no, "相近"), _question(no, "无关"), _question(no, "无关"))
+        assert result.score == pytest.approx(2)  # 明确但答非所问
+        assert result.label == ["QUALITY_BAD.ANSWER_RELEVANCY_FAIL"]
+
+    @pytest.mark.parametrize("yes", [1, True, 1.0, "1", "true", "True"])
+    def test_an_evasive_answer_scores_zero(self, relevancy, yes):
+        result, _, _ = relevancy(*[_question(yes)] * 3)
+
+        assert (result.score, result.status) == (0, True)
+        assert result.label == ["QUALITY_BAD.ANSWER_RELEVANCY_FAIL"]
+        assert result.reason[0].count("(不置可否的回答)") == 3
+        assert "是否所有回答都不置可否: 是" in result.reason[0]
+
+    @pytest.mark.parametrize("yes, no", [(1, 0), (True, False), ("1", "0"), ("true", "false")])
+    def test_one_evasive_reply_of_three_keeps_the_score(self, relevancy, yes, no):
+        result, _, _ = relevancy(_question(no), _question(yes), _question(no))
+
+        assert (result.score, result.status) == (10, False)
+        assert result.reason[0].count("(不置可否的回答)") == 1
+        assert "生成的问题2: 问题(不置可否的回答)" in result.reason[0]
+
+    @pytest.mark.parametrize("position", [0, 1, 2])
+    @pytest.mark.parametrize("reply", [
+        '{}', '[]', 'null', '"ok"', '8', '{"question": "问题"}', '{"noncommittal": 0}',
+        *[_question(mark) for mark in (None, 2, -1, 0.5, "yes", "", [1], {"value": 0})],
+        *[_question(0, question) for question in ("", "  ", None, 5, ["问题"])],
+    ])
+    def test_one_unreadable_reply_is_an_execution_error(self, relevancy, reply, position):
+        replies = [_question(0)] * 3
+        replies[position] = reply
+        result, _, embedded = relevancy(*replies)
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
+        assert result.score is None
+        assert result.status is False
+        assert result.effective_verdict == "n/a"
+        assert result.not_applicable_kind == "execution_error"
+        assert f"item {position + 1} has no" in result.reason[0]
+        assert result.usage.total_tokens == 45
+        assert embedded == 0
+
+    @pytest.mark.parametrize("reply", ['{}', '{"noncommittal": 0}', _question("0", "")])
+    def test_no_question_at_all_is_not_a_bad_answer(self, relevancy, reply):
+        result, _, _ = relevancy(reply, reply, reply)
+
+        assert result.label == ["REVIEW_EXECUTION_ERROR.ConvertJsonError"]
+        assert result.score is None
+
+    @pytest.mark.parametrize("replies", [['{"noncommittal": 1}'] * 3, [_question("1"), _question("1", ""), _question("1")]])
+    def test_an_evasive_answer_needs_no_question(self, relevancy, replies):
+        result, _, embedded = relevancy(*replies)
+
+        assert (result.score, result.status) == (0, True)
+        assert result.label == ["QUALITY_BAD.ANSWER_RELEVANCY_FAIL"]
+        assert embedded == 0
+
+    def test_strictness_counts_from_the_first_record_and_does_not_stay(self, relevancy):
+        replies = [_question(0)] * 6
+
+        assert [relevancy(*replies, **config)[1] for config in ({"strictness": 5}, {"strictness": 5}, {}, {"strictness": 1})] == [5, 5, 3, 1]
 
 
 class TestContextRelevancy:

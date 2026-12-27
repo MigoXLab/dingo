@@ -252,6 +252,8 @@ Where:
 - E_o: Embedding of the original question
 ```
 
+If every reply marks the answer as noncommittal, the score is 0. Otherwise a reply without a `question`, or any reply whose `noncommittal` is not 0 or 1, is reported as an execution error and the answer gets no score.
+
 **⚠️ Important**: This metric **requires `embedding_config`**:
 - `model`: Embedding model name (e.g., `text-embedding-3-large`, `BAAI/bge-m3`)
 - `api_url`: Embedding service address

@@ -15,6 +15,7 @@ from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base import LLMCallResult, llm_response_content
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.judge_reply import read_verdicts
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -194,16 +195,19 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
     @classmethod
     def calculate_score(cls, answers: List[Dict[str, Any]], original_question: str) -> tuple[float, List[Dict[str, Any]]]:
         """计算答案相关性分数并收集详细信息"""
+        # 读取每个回复的 noncommittal 标记，读不出来就抛出 ConvertJsonError
+        replies = json.dumps(answers, ensure_ascii=False)
+        noncommittal = read_verdicts(cls.__name__, answers, "noncommittal", replies)
+        all_noncommittal = all(noncommittal)
+
         # 提取生成的问题
-        gen_questions = [answer.get("question", "") for answer in answers]
-
-        # 检查是否所有生成的问题都为空
-        if all(q == "" for q in gen_questions):
-            log.warning("Invalid response. Expected dictionary with key 'question'")
-            return 0.0, []
-
-        # 检查是否所有答案都是不置可否的
-        all_noncommittal = np.all([answer.get("noncommittal", 0) for answer in answers])
+        gen_questions = [answer.get("question") for answer in answers]
+        for i, question in enumerate(gen_questions, 1):
+            if not isinstance(question, str) or not question.strip():
+                # 所有回复都认为答案不置可否时，分数是 0，与生成的问题无关
+                if all_noncommittal:
+                    return 0.0, []
+                raise ConvertJsonError(f"{cls.__name__} item {i} has no 'question': {replies[:500]}")
 
         # 计算相似度
         cosine_sim = cls.calculate_similarity(original_question, gen_questions)
@@ -218,13 +222,12 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
 
         # 收集详细信息
         details = []
-        for i, (answer, question, sim) in enumerate(zip(answers, gen_questions, cosine_sim)):
-            is_noncommittal = answer.get("noncommittal", 0) == 1
+        for i, (mark, question, sim) in enumerate(zip(noncommittal, gen_questions, cosine_sim)):
             details.append({
                 "question_index": i + 1,
                 "generated_question": question,
                 "similarity_score": sim,
-                "is_noncommittal": is_noncommittal
+                "is_noncommittal": mark == 1
             })
 
         return score, details
@@ -251,6 +254,7 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
         if not original_question:
             raise ValueError("Answer Relevancy评估需要question字段")
 
+        usage = None
         try:
             # 增加温度参数以提高问题生成的随机性
             if hasattr(cls, 'dynamic_config') and 'temperature' not in cls.dynamic_config.model_extra:
@@ -258,7 +262,7 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
 
             # 生成多个相关问题
             generated_questions, usage = cls._generate_multiple_questions_with_usage(
-                input_data, cls.strictness
+                input_data, cls.get_local_config_value("strictness", cls.strictness)
             )
 
             # 计算相关性分数和详细信息
@@ -273,7 +277,6 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
             threshold = 5
             if hasattr(cls, 'dynamic_config'):
                 threshold = cls.dynamic_config.model_extra.get('threshold', 5)
-                cls.strictness = cls.dynamic_config.model_extra.get('strictness', 3)
 
             # 构建详细的reason文本
             all_reasons = []
@@ -305,4 +308,5 @@ class LLMRAGAnswerRelevancy(BaseOpenAI):
             result.not_applicable_kind = "execution_error"
             result.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{e.__class__.__name__}"]
             result.reason = [f"答案相关性评估出错: {str(e)}"]
+            result.usage = usage
             return result

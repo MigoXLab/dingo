@@ -6,6 +6,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.compare.judge_score import read_score
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -193,7 +194,7 @@ class LLMMathCompare(BaseOpenAI):
     @staticmethod
     def _create_normal_result(response_json: dict) -> EvalDetail:
         result = EvalDetail(metric="LLMMathCompare")
-        score = response_json.get('score', 0)
+        score = read_score(result.metric, response_json)
 
         result.status = score != 1
         # result.type = {1: 'TOOL_ONE_BETTER', 2: 'TOOL_TWO_BETTER'}.get(score, 'TOOL_EQUAL')

@@ -98,21 +98,24 @@ class RuleHallucinationHHEM(BaseRule):
                     # needed, and it loads on any modern transformers version.
                     try:
                         # Prefer offline / cached load first
-                        shared.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
-                        shared.tokenizer = AutoTokenizer.from_pretrained(
+                        tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
                     except Exception:
                         # Fall back to downloading from the Hub
-                        shared.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id,
                         )
-                        shared.tokenizer = AutoTokenizer.from_pretrained(
+                        tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id,
                         )
-                    cls.model.eval()
+                    model.eval()
+                    # Publish only after both objects are ready; model is the readiness flag.
+                    shared.tokenizer = tokenizer
+                    shared.model = model
                     log.info("✅ MiniCheck-Flan-T5-Large model loaded successfully")
 
                 except ImportError:

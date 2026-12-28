@@ -1,5 +1,7 @@
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Lock
 from types import ModuleType
 
 import pytest
@@ -163,3 +165,117 @@ def test_hhem_model_is_loaded_once_for_all_configs(monkeypatch):
         ).load_model()
 
     assert len(loads) == 2  # one model and one tokenizer
+
+
+def test_hhem_never_publishes_a_partially_loaded_shared_model(monkeypatch):
+    tokenizer_started = Event()
+    release_tokenizer = Event()
+    second_progress = Event()
+    loaded_tokenizer = object()
+
+    class ObservedLock:
+        def __init__(self):
+            self.lock = Lock()
+
+        def __enter__(self):
+            if tokenizer_started.is_set():
+                second_progress.set()
+            self.lock.acquire()
+
+        def __exit__(self, *args):
+            self.lock.release()
+
+    class FakeModel:
+        ready = False
+
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            return cls()
+
+        def eval(self):
+            self.ready = True
+            return self
+
+    class FakeTokenizer:
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            tokenizer_started.set()
+            assert release_tokenizer.wait(5)
+            return loaded_tokenizer
+
+    transformers = ModuleType("transformers")
+    transformers.AutoModelForSeq2SeqLM = FakeModel
+    transformers.AutoTokenizer = FakeTokenizer
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setattr(RuleHallucinationHHEM, "model", None)
+    monkeypatch.setattr(RuleHallucinationHHEM, "tokenizer", None)
+    monkeypatch.setattr(RuleHallucinationHHEM, "_load_lock", ObservedLock())
+    first_rule, second_rule = [
+        Model.get_configured_rule(RuleHallucinationHHEM, EvaluatorRuleArgs(threshold=threshold))
+        for threshold in (0.2, 0.8)
+    ]
+
+    def load_second():
+        try:
+            second_rule.load_model()
+            return second_rule.model, second_rule.tokenizer, second_rule.model.ready
+        finally:
+            second_progress.set()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(first_rule.load_model)
+        try:
+            assert tokenizer_started.wait(5)
+            second = executor.submit(load_second)
+            assert second_progress.wait(5)
+        finally:
+            release_tokenizer.set()
+        first.result(timeout=5)
+        model, tokenizer, ready = second.result(timeout=5)
+
+    assert model is first_rule.model
+    assert tokenizer is loaded_tokenizer
+    assert ready is True
+
+
+@pytest.mark.parametrize("failed_stage", ["tokenizer", "eval"])
+def test_hhem_failed_initialization_can_be_retried(monkeypatch, failed_stage):
+    fail = True
+    loaded_tokenizer = object()
+
+    class FakeModel:
+        ready = False
+
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            return cls()
+
+        def eval(self):
+            if fail and failed_stage == "eval":
+                raise RuntimeError("eval failed")
+            self.ready = True
+            return self
+
+    class FakeTokenizer:
+        @classmethod
+        def from_pretrained(cls, *args, **kwargs):
+            if fail and failed_stage == "tokenizer":
+                raise RuntimeError("tokenizer failed")
+            return loaded_tokenizer
+
+    transformers = ModuleType("transformers")
+    transformers.AutoModelForSeq2SeqLM = FakeModel
+    transformers.AutoTokenizer = FakeTokenizer
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setattr(RuleHallucinationHHEM, "model", None)
+    monkeypatch.setattr(RuleHallucinationHHEM, "tokenizer", None)
+
+    with pytest.raises(RuntimeError, match="Failed to load MiniCheck"):
+        RuleHallucinationHHEM.load_model()
+    assert RuleHallucinationHHEM.model is None
+    assert RuleHallucinationHHEM.tokenizer is None
+
+    fail = False
+    RuleHallucinationHHEM.load_model()
+    assert RuleHallucinationHHEM.model.ready is True
+    assert RuleHallucinationHHEM.tokenizer is loaded_tokenizer

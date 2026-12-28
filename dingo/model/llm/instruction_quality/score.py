@@ -1,8 +1,8 @@
 from dingo.utils.exception import ConvertJsonError
 
 
-def read_score(parsed: dict, field: str) -> float:
-    """Return the 0-10 score that the prompt asks for, or raise ConvertJsonError.
+def read_score(parsed: dict, field: str, highest: int = 10) -> float:
+    """Return the score from 0 to highest that the prompt asks for, or raise ConvertJsonError.
 
     Without it there is no judgement, so it must not fall back to 0.
     """
@@ -14,6 +14,6 @@ def read_score(parsed: dict, field: str) -> float:
     except (TypeError, ValueError, OverflowError) as e:
         raise ConvertJsonError(f"{field} is not a number: {raw!r}") from e
     # Written so NaN fails too: every comparison with NaN is False.
-    if not 0.0 <= score <= 10.0:
-        raise ConvertJsonError(f"{field} is outside 0-10: {raw!r}")
+    if not 0.0 <= score <= highest:
+        raise ConvertJsonError(f"{field} is outside 0-{highest}: {raw!r}")
     return score

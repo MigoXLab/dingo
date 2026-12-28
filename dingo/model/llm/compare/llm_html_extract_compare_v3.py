@@ -6,6 +6,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.compare.judge_score import read_score
 from dingo.model.response.response_class import ResponseScoreTypeNameReason
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
@@ -203,6 +204,7 @@ Where:
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
 
         response_model = ResponseScoreTypeNameReason(**response_json)
+        response_model.score = read_score(cls.__name__, response_json)
 
         result = EvalDetail(metric=cls.__name__)
 

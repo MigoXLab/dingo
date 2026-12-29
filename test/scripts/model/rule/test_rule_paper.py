@@ -31,7 +31,8 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert quanliang_only_fields <= quanliang.field_validators.keys()
     assert quanliang_only_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
-        "check_access_is_oa", "check_access_oa_status", "check_access_oa_url", "check_author", "check_locations",
+        "check_abstract", "check_access_is_oa", "check_access_oa_status", "check_access_oa_url",
+        "check_author", "check_doi", "check_locations",
     }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
@@ -66,7 +67,7 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
         ("access_xinghe_repository_origin_url", "https://example.com/paper.pdf", 42),
         ("citation_count", 0, True),
         ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
-        ("access_xinghe_repository_obtain_timestamp", 1_700_000_000.125, "1700000000"),
+        ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, "1700000000"),
         ("fwci", 1.0, 1),
         ("identifiers", {}, "{}"),
         ("fieldsOfStudy", [{}], [{}, "Physics"]),
@@ -83,12 +84,24 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     assert model.eval(Data()).label == [f"{field}.missing_field"]
 
 
+@pytest.mark.parametrize("field", ["doi", "abstract"])
+@pytest.mark.parametrize("value, error", [("", None), ("   ", "empty"), (None, "null")])
+def test_paper_doi_and_abstract_use_empty_string_for_empty_value(field, value, error):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    result = model.eval(Data(metadata_type="paper", **{field: value}))
+
+    assert result.status is (error is not None)
+    assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
 def test_paper_labels_null_for_all_nonnullable_fields():
     nullable_fields = {
         "access_xinghe_repository_content_length",
         "access_xinghe_repository_is_broken", "access_xinghe_repository_obtain_timestamp",
         "access_xinghe_repository_page_cnt", "best_oa_location",
-        "citation_normalized_percentile", "cited_by_percentile_year", "doi", "fwci", "primary_location",
+        "citation_normalized_percentile", "cited_by_percentile_year", "fwci", "primary_location",
         "influential_citation_count", "publication_published_year",
     }
     model = rule_paper.RulePaperFieldValidation()
@@ -102,8 +115,12 @@ def test_paper_labels_null_for_all_nonnullable_fields():
     ("references", "[null]", "null"),
     ("publication_venue_issn", [None], "null"),
     ("keywords", ["physics", None], "null"),
-    ("citation_normalized_percentile", {"is_in_top_10_percent": None}, "is_in_top_10_percent.null"),
-    ("cited_by_percentile_year", {"max": None}, "max.null"),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99, "is_in_top_1_percent": False, "is_in_top_10_percent": None},
+        "is_in_top_10_percent.null",
+    ),
+    ("cited_by_percentile_year", {"min": 0, "max": None}, "max.null"),
     ("access_xinghe_repository_sha256", [None], "null"),
 ])
 def test_paper_labels_nested_nulls(field, value, suffix):
@@ -143,9 +160,11 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_is_broken", None, None),
     ("access_xinghe_repository_is_broken", 4, "unsupported_value"),
     ("access_xinghe_repository_is_broken", False, "wrong_type"),
-    ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, None),
     ("access_xinghe_repository_obtain_timestamp", None, None),
-    ("access_xinghe_repository_obtain_timestamp", float("inf"), "out_of_range"),
+    ("access_xinghe_repository_obtain_timestamp", 1_700_000_000.0, "wrong_type"),
+    ("access_xinghe_repository_obtain_timestamp", 1_700_000_000.125, "wrong_type"),
+    ("access_xinghe_repository_obtain_timestamp", float("inf"), "wrong_type"),
+    ("access_xinghe_repository_obtain_timestamp", True, "wrong_type"),
     ("access_xinghe_repository_origin_url", "", None),
     ("access_xinghe_repository_origin_url", "paper.pdf", "invalid_url"),
     ("access_xinghe_repository_page_cnt", None, None),
@@ -164,15 +183,28 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("fwci", Decimal("sNaN"), "out_of_range"),
     ("fwci", "0.3887", "wrong_type"),
     ("citation_normalized_percentile", None, None),
-    ("citation_normalized_percentile", {"value": 0.99962, "is_in_top_1_percent": True}, None),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99962, "is_in_top_1_percent": True, "is_in_top_10_percent": True},
+        None,
+    ),
+    ("citation_normalized_percentile", {"value": 0, "is_in_top_1_percent": False, "is_in_top_10_percent": False}, None),
     ("citation_normalized_percentile", {"value": 1.1}, "value.out_of_range"),
     ("citation_normalized_percentile", {"value": True}, "value.wrong_type"),
-    ("citation_normalized_percentile", {"is_in_top_10_percent": 1}, "is_in_top_10_percent.wrong_type"),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99, "is_in_top_1_percent": True, "is_in_top_10_percent": 1},
+        "is_in_top_10_percent.wrong_type",
+    ),
     ("cited_by_percentile_year", None, None),
     ("cited_by_percentile_year", {"min": 99, "max": 100}, None),
+    ("cited_by_percentile_year", {"min": 0, "max": 0}, None),
     ("cited_by_percentile_year", {"min": 100, "max": 99}, "range_order"),
-    ("cited_by_percentile_year", {"max": 101}, "max.out_of_range"),
+    ("cited_by_percentile_year", {"min": 0, "max": 101}, "max.out_of_range"),
     ("cited_by_percentile_year", {"min": "0"}, "min.wrong_type"),
+    ("cited_by_percentile_year", {"min": 99.0, "max": 100}, "min.wrong_type"),
+    ("cited_by_percentile_year", {"min": 0, "max": 99.5}, "max.wrong_type"),
+    ("cited_by_percentile_year", {"min": 0, "max": True}, "max.wrong_type"),
     ("track_id", "b3bca202-fd0f-19b1-9823-c5188119a367", "invalid_format"),
     ("track_id", "", "invalid_format"),
     ("type", ["new-source-type"], None),
@@ -185,6 +217,23 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("field, values", [
+    ("citation_normalized_percentile", {"value": 0.5, "is_in_top_1_percent": False, "is_in_top_10_percent": False}),
+    ("cited_by_percentile_year", {"min": 25, "max": 50}),
+])
+def test_paper_percentile_objects_require_all_keys(field, values):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    assert model.eval(Data(**{field: {}})).label == [f"{field}.missing_key"]
+    for key in values:
+        incomplete = values.copy()
+        del incomplete[key]
+        result = model.eval(Data(**{field: incomplete}))
+        assert result.label == [f"{field}.missing_key"]
+        assert result.reason == [f"{field}: missing key '{key}'"]
 
 
 @pytest.mark.parametrize("has_fulltext, expected_status", [
@@ -756,6 +805,7 @@ def test_paper_locations_checks_later_items(bad_item, expected_label):
     [{**_paper_location(), "license": "", "is_oa": "true"}],
     [{**_paper_location(), "is_oa": "false"}],
     [{**_paper_location(), "license": "", "is_oa": "unknown", "extra": "allowed"}],
+    [{**_paper_location(), "source": None}],
 ])
 def test_paper_locations_valid_structure(locations):
     model = rule_paper.RulePaperFieldValidation()
@@ -924,14 +974,6 @@ def test_paper_locations_source_empty_and_type_errors_accumulate():
     )
 
 
-def test_paper_locations_source_rejects_null():
-    model = rule_paper.RulePaperFieldValidation()
-    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["locations"]})
-    result = model.eval(Data(locations=[{**_paper_location(), "source": None}]))
-    assert result.label == ["locations.source.null"]
-    assert result.reason == ["locations: item[0].source is null"]
-
-
 def test_paper_locations_source_accepts_null_for_all_required_keys():
     location = {**_paper_location(), "source": dict.fromkeys(PAPER_SOURCE_KEYS)}
     assert rule_paper.check_locations([location]) == (False, [], [])
@@ -954,6 +996,7 @@ def test_paper_locations_source_allows_extra_keys():
 @pytest.mark.parametrize("key, value", [
     ("id", 1), ("display_name", []), ("issn_l", 1), ("issn", [1]),
     ("is_oa", 2), ("is_in_doaj", "false"), ("is_core", 2), ("listed_in", [False]),
+    ("is_oa", 0.0), ("is_in_doaj", "1"), ("is_core", -1), ("listed_in", ("doaj",)),
     ("type", {}), ("host_organization", []), ("host_organization_name", True),
     ("host_organization_lineage", ""), ("host_organization_lineage_names", [{}]),
 ])
@@ -1037,7 +1080,8 @@ def test_paper_locations_is_published_requires_boolean(is_published):
     )
 
 
-def test_paper_locations_integer_flags_match_submitted_version():
+@pytest.mark.parametrize("source_flag", [0, 1])
+def test_paper_locations_integer_flags_match_submitted_version(source_flag):
     location = {
         "is_oa": "false",
         "license": "",
@@ -1050,11 +1094,11 @@ def test_paper_locations_integer_flags_match_submitted_version():
             "issn_l": None,
             "issn": None,
             "display_name": "DOAJ (DOAJ: Directory of Open Access Journals)",
-            "is_oa": 0,
-            "is_in_doaj": 0,
+            "is_oa": source_flag,
+            "is_in_doaj": source_flag,
             "type": "repository",
             "listed_in": [],
-            "is_core": 0,
+            "is_core": source_flag,
             "host_organization": None,
             "host_organization_name": None,
             "host_organization_lineage": [],

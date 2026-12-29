@@ -395,7 +395,6 @@ ABSTRACT_CONSECUTIVE_LINE_BREAK_THRESHOLD = 3
 ABSTRACT_LINE_BREAK_COUNT_THRESHOLD = 20
 ABSTRACT_LINE_BREAK_DENSITY_MIN_COUNT = 5
 ABSTRACT_LINE_BREAK_DENSITY_THRESHOLD = 0.05
-PAGE_RANGE_RE = re.compile(r"^\d+-\d+$")
 ISSN_RE = re.compile(r"^\d{4}-\d{3}[\dX]$")
 AUTHOR_SEP_RE = re.compile(r"[|;；]|,,|，，")
 ORCID_URL_RE = re.compile(r"^https://orcid\.org/\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
@@ -1509,13 +1508,7 @@ def check_publication_venue_biblio_volume(publication_venue_biblio_volume: Any) 
         return _fail("null", "value is null")
     if not isinstance(publication_venue_biblio_volume, str):
         return _fail("wrong_type", "value must be a string")
-    if publication_venue_biblio_volume == "":
-        return _ok()
-    try:
-        int(publication_venue_biblio_volume)
-        return _ok()
-    except (TypeError, ValueError):
-        return _fail("invalid_format", "value must be parseable as integer")
+    return _ok()
 
 
 def check_publication_venue_biblio_issue(publication_venue_biblio_issue: Any) -> ValidationResult:
@@ -1523,13 +1516,7 @@ def check_publication_venue_biblio_issue(publication_venue_biblio_issue: Any) ->
         return _fail("null", "value is null")
     if not isinstance(publication_venue_biblio_issue, str):
         return _fail("wrong_type", "value must be a string")
-    if publication_venue_biblio_issue == "":
-        return _ok()
-    try:
-        int(publication_venue_biblio_issue)
-        return _ok()
-    except (TypeError, ValueError):
-        return _fail("invalid_format", "value must be parseable as integer")
+    return _ok()
 
 
 def check_publication_venue_biblio_pages(publication_venue_biblio_pages: Any) -> ValidationResult:
@@ -1537,15 +1524,6 @@ def check_publication_venue_biblio_pages(publication_venue_biblio_pages: Any) ->
         return _fail("null", "value is null")
     if not isinstance(publication_venue_biblio_pages, str):
         return _fail("wrong_type", "value must be a string")
-    if publication_venue_biblio_pages == "":
-        return _ok()
-    if not PAGE_RANGE_RE.fullmatch(publication_venue_biblio_pages):
-        return _fail("invalid_format", "value must match page range format '<start>-<end>'")
-    start, end = [int(x.strip()) for x in publication_venue_biblio_pages.split("-")]
-    if start <= 0 or end <= 0:
-        return _fail("out_of_range", "page numbers must be positive")
-    if start > end:
-        return _fail("page_order", "start page cannot be greater than end page")
     return _ok()
 
 

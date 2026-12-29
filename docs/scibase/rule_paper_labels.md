@@ -2,7 +2,7 @@
 
 ## 实现位置
 
-规则注册、字段映射和 Paper 专用的质量等级、资源、OA 及 locations 检查函数位于 [rule_paper.py](../../dingo/model/rule/scibase/rule_paper.py)，其余共享字段检查函数及标签定义位于 [base_check_paper.py](../../dingo/model/rule/scibase/base_check_paper.py)。
+规则注册、字段映射和 Paper 专用检查位于 [rule_paper.py](../../dingo/model/rule/scibase/rule_paper.py)，共享字段检查位于 [base_check_paper.py](../../dingo/model/rule/scibase/base_check_paper.py)。
 
 ## 标签约定
 
@@ -20,22 +20,22 @@
 |---|---:|
 | `metadata_type` | 5 |
 | `metadata_quality_tag` | 6 |
-| `doi` | 6 |
+| `doi` | 7 |
 | `title` | 36 |
 | `abstract` | 45 |
 | `language` | 4 |
 | `author` | 9 |
 | `resources` | 30 |
-| `locations` | 56 |
+| `locations` | 55 |
 | `access_is_oa` | 5 |
 | `access_oa_status` | 5 |
 | `access_oa_url` | 4 |
 | `publication_published_date` | 5 |
 | `publication_published_year` | 3 |
 | `publication_venue_issn` | 4 |
-| `publication_venue_biblio_volume` | 4 |
-| `publication_venue_biblio_issue` | 4 |
-| `publication_venue_biblio_pages` | 6 |
+| `publication_venue_biblio_volume` | 3 |
+| `publication_venue_biblio_issue` | 3 |
+| `publication_venue_biblio_pages` | 3 |
 | `publication_venue_name_unified` | 5 |
 | `references` | 23 |
 | `related_works` | 23 |
@@ -52,13 +52,13 @@
 | `access_xinghe_repository_file_format` | 5 |
 | `access_xinghe_repository_file_type` | 5 |
 | `access_xinghe_repository_is_broken` | 3 |
-| `access_xinghe_repository_obtain_timestamp` | 3 |
+| `access_xinghe_repository_obtain_timestamp` | 2 |
 | `access_xinghe_repository_origin_url` | 4 |
 | `access_xinghe_repository_page_cnt` | 3 |
 | `access_xinghe_repository_processed_path` | 4 |
 | `citation_count` | 4 |
-| `citation_normalized_percentile` | 9 |
-| `cited_by_percentile_year` | 9 |
+| `citation_normalized_percentile` | 10 |
+| `cited_by_percentile_year` | 10 |
 | `classifications` | 3 |
 | `concepts` | 3 |
 | `fieldsOfStudy` | 3 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **456** |
+| **合计** | **452** |
 
 ## metadata_type
 
@@ -114,7 +114,8 @@
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `doi` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
-| `empty` | 值为空 | 若论文 DOI 为空，则标记。 |
+| `null` | 值为 null | 字段值为 `null` 时标记。 |
+| `empty` | 值仅含空白 | 字段值仅由空白字符组成时标记。 |
 | `not_lowercase` | 不是小写字母 | 若 DOI 不是小写，则标记。 |
 | `format_invalid` | 格式不符合要求 | DOI 去除首尾空白后不符合 `10.<4～9 位数字>/<非空后缀>`；后缀不能含空白或竖线，DOI URL 也不符合。 |
 | `error_prefix` | 前缀不符合要求 | 提取 DOI 的 `/` 前缀；命中 3 个测试前缀 `10.0000`、`10.0001`、`10.5555` 时标记。 |
@@ -167,8 +168,8 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `abstract` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `empty` | 值为空 | 若去除首尾空格后内容为空，则标记。 |
-| `too_short` | 内容过短 | 若去除首尾空格后长度小于 20 个字符，则标记。 |
+| `empty` | 值仅含空白 | 字段值仅由空白字符组成时标记。 |
+| `too_short` | 内容过短 | 非空摘要去除首尾空白后长度小于 20 个字符时标记。 |
 | `too_long` | 内容过长 | 若去除首尾空格后长度大于 6000 个字符，则标记。 |
 | `html_tag.formatting` | 包含普通排版标签 | 包含普通行内排版标签，如 `<i>`、`<b>`、`<strong>`、`<em>`、`<u>`、`<scp>`、`<tt>`，包括闭合标签和带属性的标签。 |
 | `html_tag.structure` | 包含结构或布局标签 | 包含 `<p>`、`<br>`、`<div>`、`<span>`、`<h1>`～`<h6>`、`<pre>`、列表及表格等 HTML 结构标签。 |
@@ -293,12 +294,11 @@
 | `license.null` | 许可证为 null | `license` 为 `null` 时标记，先于类型检查。 |
 | `license.wrong_type` | 许可证类型错误 | `license` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `license.null`。 |
 | `license.unsupported_value` | 许可证不合法 | `license` 仅允许字符串：`cc-by`、`cc-by-nc`、`cc-by-sa`、`cc-by-nd`、`cc-by-nc-sa`、`cc-by-nc-nd`、`other-oa`、`cc0`、`""`、`public-domain`、`publisher-specific-oa`、`publisher-specific`、`wiley-specific`、`elsevier-specific`、`oup-specific`、`acs-specific`、`rsc-specific`、`iop-specific`、`unspecified-oa`、`implied-oa`、`nonexclusive-distrib`、`gpl-v1`、`gpl-v2`、`gpl-v3`、`mit`、`apache-2-0`、`isc`、`ogl-c`、`pd`。 |
-| `source.null` | 来源为 null | `source` 为 `null` 时标记。 |
 | `source.wrong_type` | 来源类型错误 | `source` 的非 null 值不是对象时标记，例如字符串或列表。 |
 | `source.empty` | 来源为空 | `source` 是空对象 `{}` 时标记，跳过其内部检查，继续检查后续对象。 |
 | `source.missing_key` | 来源 key 缺失 | 非空 `source` 缺少以下任一 key 时逐项标记：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`listed_in`、`type`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`。允许额外 key。 |
 | `source.<字段>.null` | 列表元素为 null | `issn`、`listed_in`、`host_organization_lineage` 或 `host_organization_lineage_names` 的列表元素为 `null`。 |
-| `source.<字段>.wrong_type` | 来源字段类型错误 | 所有必需键的值均可为 `null`。其余值按类型检查。`id`、`display_name`、`issn_l`、`type`、`host_organization` 和 `host_organization_name` 为字符串。`is_oa`、`is_in_doaj` 和 `is_core` 为布尔值，也兼容整数 `0` 和 `1`。`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 为字符串列表。 |
+| `source.<字段>.wrong_type` | 来源字段类型错误 | 子字段为 `null` 时保留原值。`id`、`display_name`、`issn_l`、`type`、`host_organization` 和 `host_organization_name` 的非空值为字符串。`is_oa`、`is_in_doaj` 和 `is_core` 接受 JSON 布尔值 `true`、`false`，也兼容 MySQL 读取时可能返回的整数 `0` 和 `1`。`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 的非空值为 JSON 字符串数组，允许空数组 `[]`。 |
 | `version.null` | 版本为 null | `version` 为 `null` 时标记，先于类型检查。 |
 | `version.wrong_type` | 版本类型错误 | `version` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `version.null`。 |
 | `version.unsupported_value` | 版本不合法 | 字符串 `version` 仅允许 `publishedVersion`、`acceptedVersion`、`submittedVersion`；空字符串 `""` 允许通过，不再检查取值。区分大小写，其他字符串不合法。 |
@@ -372,7 +372,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_volume` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若值不能转换为整数，则标记。 |
 
 ## publication_venue_biblio_issue
 
@@ -381,7 +380,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_issue` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若值不能转换为整数，则标记。 |
 
 ## publication_venue_biblio_pages
 
@@ -390,9 +388,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_pages` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若不符合 `<起始页>-<结束页>` 格式，则标记。 |
-| `out_of_range` | 数值超出有效范围 | 若页码不是正数，则标记。 |
-| `page_order` | 页码顺序错误 | 若起始页大于结束页，则标记。 |
 
 ## publication_venue_name_unified
 
@@ -605,8 +600,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_obtain_timestamp` 字段。 |
-| `wrong_type` | 字段类型错误 | 值允许为 `null`，或表示 Unix 秒的整数或浮点数。布尔值按类型错误处理。 |
-| `out_of_range` | 时间戳不是有限数 | 浮点值为无穷大或 NaN。 |
+| `wrong_type` | 字段类型错误 | 值须为整数形式的 Unix 秒数或 `null`。浮点数、布尔值和字符串均触发此标签。 |
 
 ## access_xinghe_repository_origin_url
 
@@ -650,14 +644,15 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `citation_normalized_percentile` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`。 |
+| `missing_key` | 子键缺失 | 对象须包含 `value`、`is_in_top_1_percent` 和 `is_in_top_10_percent`。 |
 | `value.null` | 值为 null | `value` 为 `null`。 |
-| `value.wrong_type` | 百分位值类型错误 | `value` 存在时须为数值，布尔值按类型错误处理。 |
+| `value.wrong_type` | 百分位值类型错误 | `value` 须为 JSON 数值，接受以整数形式表示的边界值 `0` 和 `1`。布尔值和字符串触发此标签。 |
 | `value.out_of_range` | 百分位值超出范围 | `value` 须在 0 到 1 之间，含边界。 |
 | `is_in_top_1_percent.null` | 值为 null | `is_in_top_1_percent` 为 `null`。 |
-| `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 存在时须为布尔值。 |
+| `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 须为布尔值。 |
 | `is_in_top_10_percent.null` | 值为 null | `is_in_top_10_percent` 为 `null`。 |
-| `is_in_top_10_percent.wrong_type` | 前 10% 标记类型错误 | `is_in_top_10_percent` 存在时须为布尔值。 |
+| `is_in_top_10_percent.wrong_type` | 前 10% 标记类型错误 | `is_in_top_10_percent` 须为布尔值。 |
 
 ## cited_by_percentile_year
 
@@ -666,14 +661,15 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `cited_by_percentile_year` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`。 |
+| `missing_key` | 子键缺失 | 对象须包含 `min` 和 `max`。 |
 | `min.null` | 值为 null | `min` 为 `null`。 |
-| `min.wrong_type` | 下界类型错误 | `min` 存在时须为数值，布尔值按类型错误处理。 |
+| `min.wrong_type` | 下界类型错误 | `min` 须为整数。浮点数、布尔值和字符串触发此标签。 |
 | `min.out_of_range` | 下界超出范围 | `min` 须在 0 到 100 之间，含边界。 |
 | `max.null` | 值为 null | `max` 为 `null`。 |
-| `max.wrong_type` | 上界类型错误 | `max` 存在时须为数值，布尔值按类型错误处理。 |
+| `max.wrong_type` | 上界类型错误 | `max` 须为整数。浮点数、布尔值和字符串触发此标签。 |
 | `max.out_of_range` | 上界超出范围 | `max` 须在 0 到 100 之间，含边界。 |
-| `range_order` | 上下界顺序错误 | 两个边界都存在时，`min` 须小于或等于 `max`。 |
+| `range_order` | 上下界顺序错误 | `min` 须小于或等于 `max`。 |
 
 ## classifications
 

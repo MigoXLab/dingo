@@ -564,15 +564,10 @@ def check_access_xinghe_repository_obtain_timestamp(
     if access_xinghe_repository_obtain_timestamp is None:
         return BaseFieldValidation._ok()
     if (
-        not isinstance(access_xinghe_repository_obtain_timestamp, (int, float))
+        not isinstance(access_xinghe_repository_obtain_timestamp, int)
         or isinstance(access_xinghe_repository_obtain_timestamp, bool)
     ):
-        return BaseFieldValidation._fail("wrong_type", "value must be a numeric timestamp in Unix seconds")
-    if (
-        isinstance(access_xinghe_repository_obtain_timestamp, float)
-        and not isfinite(access_xinghe_repository_obtain_timestamp)
-    ):
-        return BaseFieldValidation._fail("out_of_range", "timestamp must be finite")
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer timestamp in Unix seconds")
     return BaseFieldValidation._ok()
 
 

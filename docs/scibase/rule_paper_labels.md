@@ -52,7 +52,7 @@
 | `access_xinghe_repository_file_format` | 5 |
 | `access_xinghe_repository_file_type` | 5 |
 | `access_xinghe_repository_is_broken` | 3 |
-| `access_xinghe_repository_obtain_timestamp` | 3 |
+| `access_xinghe_repository_obtain_timestamp` | 2 |
 | `access_xinghe_repository_origin_url` | 4 |
 | `access_xinghe_repository_page_cnt` | 3 |
 | `access_xinghe_repository_processed_path` | 4 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **450** |
+| **合计** | **449** |
 
 ## metadata_type
 
@@ -599,8 +599,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_obtain_timestamp` 字段。 |
-| `wrong_type` | 字段类型错误 | 值允许为 `null`，或表示 Unix 秒的整数或浮点数。布尔值按类型错误处理。 |
-| `out_of_range` | 时间戳不是有限数 | 浮点值为无穷大或 NaN。 |
+| `wrong_type` | 字段类型错误 | 值须为整数形式的 Unix 秒数或 `null`。浮点数、布尔值和字符串均触发此标签。 |
 
 ## access_xinghe_repository_origin_url
 

@@ -15,10 +15,6 @@ import pytest
 
 from dingo.model.llm.llm_scout import SCORE_WEIGHTS, TIER_THRESHOLDS, LLMScout
 
-# Weights are unequal; skill_match carries 0.40 of 1.00.
-assert SCORE_WEIGHTS["skill_match"] == 0.40
-assert TIER_THRESHOLDS == {"tier1": 0.75, "tier2": 0.50}
-
 _FOUR_AT_08 = {
     "risk_alignment": {"score": 0.8},
     "career_stage_fit": {"score": 0.8},
@@ -38,6 +34,12 @@ def _with_skill_match(value):
 
 
 _MISSING = object()
+
+
+def test_weights_and_thresholds_behind_the_hand_checks():
+    # Weights are unequal; skill_match carries 0.40 of 1.00.
+    assert SCORE_WEIGHTS["skill_match"] == 0.40
+    assert TIER_THRESHOLDS == {"tier1": 0.75, "tier2": 0.50}
 
 
 class TestWorkedExample:

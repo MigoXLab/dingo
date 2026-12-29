@@ -253,17 +253,6 @@ def _repair_unescaped_quotes_in_reasoning(text: str) -> str:
     return text[:value_start] + repaired_value + text[value_end:]
 
 
-def _coerce_float(value: Any) -> float:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def _clamp_score(value: Any) -> float:
-    return max(0.0, min(1.0, _coerce_float(value)))
-
-
 def _read_number(value: Any) -> float | None:
     """Return ``value`` as a finite float, or None when it is not a usable number.
 
@@ -278,6 +267,12 @@ def _read_number(value: Any) -> float | None:
     if math.isnan(number) or math.isinf(number):
         return None
     return number
+
+
+def _clamp_score(value: Any) -> float:
+    """Clamp ``value`` to 0.0-1.0; a value that is not a usable number is 0.0."""
+    number = _read_number(value)
+    return 0.0 if number is None else max(0.0, min(1.0, number))
 
 
 def _grade_from_dict(data: dict[str, Any]) -> RelevanceGrade:

@@ -15,6 +15,16 @@ def _xlsx_json_default(value: Any) -> str:
     raise TypeError(f'Object of type {type(value).__name__} is not JSON serializable')
 
 
+def _parquet_json_default(value: Any) -> str:
+    """Convert values JSON has no type for, in a column or inside a list or struct."""
+    if isinstance(value, bytes):
+        try:
+            return value.decode('utf-8')
+        except UnicodeDecodeError:
+            return str(value)
+    return str(value)
+
+
 @DataSource.register()
 class LocalDataSource(DataSource):
     def __init__(
@@ -220,23 +230,13 @@ class LocalDataSource(DataSource):
                     # 构建每一行的字典
                     row_dict = {col: batch_dict[col][i] for col in batch_dict}
 
-                    # 处理特殊类型的值
+                    # 处理 None 值
                     for key, value in row_dict.items():
-                        # 处理 None 值
                         if value is None:
                             row_dict[key] = ""
-                        # 处理 bytes 类型
-                        elif isinstance(value, bytes):
-                            try:
-                                row_dict[key] = value.decode('utf-8')
-                            except UnicodeDecodeError:
-                                row_dict[key] = str(value)
-                        # 处理其他不可 JSON 序列化的类型
-                        elif not isinstance(value, (str, int, float, bool, list, dict)):
-                            row_dict[key] = str(value)
 
                     # 转换为 JSON 字符串并 yield
-                    yield json.dumps(row_dict, ensure_ascii=False) + '\n'
+                    yield json.dumps(row_dict, ensure_ascii=False, default=_parquet_json_default) + '\n'
 
         except ImportError as ie:
             raise RuntimeError(

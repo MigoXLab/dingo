@@ -160,7 +160,7 @@ Dingo 读取 Parquet 文件后，会将每行数据转换为 JSON 格式：
 | STRING | str | 直接转换 |
 | BYTE_ARRAY | bytes | 尝试 UTF-8 解码，失败则转为字符串 |
 | NULL | None | 转换为空字符串 "" |
-| LIST/STRUCT | list/dict | 保持原样（JSON 可序列化） |
+| LIST/STRUCT | list/dict | 保持原有结构，其中的 bytes 按上述规则转换，日期、时间、Decimal 等转为字符串 |
 
 ### 特殊值处理
 

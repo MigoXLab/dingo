@@ -80,6 +80,7 @@ class SparkExecutor(ExecProto):
     def _aggregate_eval_details(acc, item):
         """聚合单个 item 的 eval_details 到累加器中，同时收集 scores"""
         eval_details_dict = item.get('eval_details', {})
+        score_details = item.get('_score_details', eval_details_dict)
         statistics_details = item.get('_statistics_details', {})
         label_path_counts = acc.setdefault('label_path_counts', {})
 
@@ -88,23 +89,12 @@ class SparkExecutor(ExecProto):
             # 初始化字段的统计数据
             if field_key not in acc['label_counts']:
                 acc['label_counts'][field_key] = {}
-            if field_key not in acc['metric_scores']:
-                acc['metric_scores'][field_key] = {}
             if field_key not in label_path_counts:
                 label_path_counts[field_key] = {}
 
-            # 遍历 List[EvalDetail]，同时收集指标分数和标签
+            # 遍历 List[EvalDetail]，收集标签
             label_set = set()
             for eval_detail in eval_detail_list:
-                # 收集指标分数（用于RAG等评估场景，按 field_key 分组）
-                score = eval_detail.get('score') if isinstance(eval_detail, dict) else getattr(eval_detail, 'score', None)
-                metric = eval_detail.get('metric') if isinstance(eval_detail, dict) else getattr(eval_detail, 'metric', None)
-
-                if score is not None and metric:
-                    if metric not in acc['metric_scores'][field_key]:
-                        acc['metric_scores'][field_key][metric] = []
-                    acc['metric_scores'][field_key][metric].append(score)
-
                 # 收集标签统计（使用 set 去重，避免同一 item 中重复 label 多次计数）
                 label_list = eval_detail.get('label', []) if isinstance(eval_detail, dict) else getattr(eval_detail, 'label', [])
                 if label_list:
@@ -127,6 +117,16 @@ class SparkExecutor(ExecProto):
                 label_path_counts[field_key][label_path] = (
                     label_path_counts[field_key].get(label_path, 0) + 1
                 )
+
+        # 收集指标分数（用于RAG等评估场景，按 field_key 分组）
+        for field_key, eval_detail_list in score_details.items():
+            field_scores = acc['metric_scores'].setdefault(field_key, {})
+            for eval_detail in eval_detail_list:
+                score = eval_detail.get('score') if isinstance(eval_detail, dict) else getattr(eval_detail, 'score', None)
+                metric = eval_detail.get('metric') if isinstance(eval_detail, dict) else getattr(eval_detail, 'metric', None)
+
+                if score is not None and metric:
+                    field_scores.setdefault(metric, []).append(score)
 
         statistics_counts = acc.setdefault('statistics', {})
         for field_key, eval_detail_list in statistics_details.items():
@@ -292,6 +292,12 @@ class SparkExecutor(ExecProto):
                     else:
                         result_info.eval_details[k].extend(v)
 
+                for k, v in r_i.score_details.items():
+                    if k not in result_info.score_details:
+                        result_info.score_details[k] = v
+                    else:
+                        result_info.score_details[k].extend(v)
+
                 for k, v in r_i.statistics_details.items():
                     if k not in result_info.statistics_details:
                         result_info.statistics_details[k] = v
@@ -299,6 +305,13 @@ class SparkExecutor(ExecProto):
                         result_info.statistics_details[k].extend(v)
 
         result = result_info.to_dict()
+        result['_score_details'] = {
+            field_key: [
+                {"metric": item.metric, "score": item.score}
+                for item in eval_detail_list
+            ]
+            for field_key, eval_detail_list in result_info.score_details.items()
+        }
         result['_statistics_details'] = {
             field_key: [
                 {"metric": item.metric, "statistics": item.statistics}
@@ -343,6 +356,11 @@ class SparkExecutor(ExecProto):
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
         result_info.add_execution_errors(join_fields, eval_detail_list)
+        score_detail_list = [
+            item for item in eval_detail_list if item.score is not None and item.metric
+        ]
+        if score_detail_list:
+            result_info.score_details = {join_fields: score_detail_list}
         statistics_detail_list = [
             item for item in eval_detail_list if item.statistics is not None
         ]

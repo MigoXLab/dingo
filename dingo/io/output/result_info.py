@@ -23,6 +23,12 @@ class ResultInfo(BaseModel):
         default_factory=dict,
         exclude=True,
     )
+    # Every evaluation with a score, taken before result_save filters eval_details,
+    # so the averages in the summary do not depend on what is saved.
+    score_details: Dict[str, List[EvalDetail]] = Field(
+        default_factory=dict,
+        exclude=True,
+    )
     derived_fields: Set[str] = Field(default_factory=set, exclude=True)
     # How many evaluations of this record were applicable / not applicable.
     # Counted before result_save filters eval_details, so the summary can tell

@@ -222,6 +222,7 @@ class TestRuleQuanliangFieldValidation:
 
     def test_doi_empty_format_and_test_prefix_labels(self):
         cases = [
+            ("", "doi.empty"),
             ("   ", "doi.empty"),
             ("https://doi.org/10.1234/abc", "doi.format_invalid"),
             ("10.1234/abc def", "doi.format_invalid"),

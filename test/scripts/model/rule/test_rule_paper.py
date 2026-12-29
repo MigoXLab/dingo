@@ -31,7 +31,8 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert quanliang_only_fields <= quanliang.field_validators.keys()
     assert quanliang_only_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
-        "check_access_is_oa", "check_access_oa_status", "check_access_oa_url", "check_author", "check_locations",
+        "check_abstract", "check_access_is_oa", "check_access_oa_status", "check_access_oa_url",
+        "check_author", "check_doi", "check_locations",
     }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
@@ -83,12 +84,24 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     assert model.eval(Data()).label == [f"{field}.missing_field"]
 
 
+@pytest.mark.parametrize("field", ["doi", "abstract"])
+@pytest.mark.parametrize("value, error", [("", None), ("   ", "empty"), (None, "null")])
+def test_paper_doi_and_abstract_use_empty_string_for_empty_value(field, value, error):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    result = model.eval(Data(metadata_type="paper", **{field: value}))
+
+    assert result.status is (error is not None)
+    assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
 def test_paper_labels_null_for_all_nonnullable_fields():
     nullable_fields = {
         "access_xinghe_repository_content_length",
         "access_xinghe_repository_is_broken", "access_xinghe_repository_obtain_timestamp",
         "access_xinghe_repository_page_cnt", "best_oa_location",
-        "citation_normalized_percentile", "cited_by_percentile_year", "doi", "fwci", "primary_location",
+        "citation_normalized_percentile", "cited_by_percentile_year", "fwci", "primary_location",
         "influential_citation_count", "publication_published_year",
     }
     model = rule_paper.RulePaperFieldValidation()

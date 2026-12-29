@@ -10,10 +10,13 @@ from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
-from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_abstract, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
+from dingo.model.rule.scibase.base_check_paper import (URL_RE, check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version,
                                                        check_access_xinghe_repository_origin_path, check_access_xinghe_repository_sha256)
+from dingo.model.rule.scibase.base_check_paper import check_abstract as _check_shared_abstract
 from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
-from dingo.model.rule.scibase.base_check_paper import (check_best_oa_location, check_citations, check_cited_by_api_url, check_doi, check_language, check_metadata_type, check_primary_location,
+from dingo.model.rule.scibase.base_check_paper import check_best_oa_location, check_citations, check_cited_by_api_url
+from dingo.model.rule.scibase.base_check_paper import check_doi as _check_shared_doi
+from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_primary_location,
                                                        check_publication_published_date, check_publication_published_year, check_publication_venue_biblio_issue, check_publication_venue_biblio_pages,
                                                        check_publication_venue_biblio_volume, check_publication_venue_issn, check_publication_venue_name_unified, check_references, check_related_works,
                                                        check_title)
@@ -69,6 +72,23 @@ def check_metadata_quality_tag(
             f"value must be '{expected_tag}' based on title, author and abstract completeness",
         )
     return BaseFieldValidation._ok()
+
+
+def check_doi(doi: Any, metadata_type: Any) -> ValidationResult:
+    if doi is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if isinstance(doi, str):
+        if doi == "":
+            return BaseFieldValidation._ok()
+        if not doi.strip():
+            return BaseFieldValidation._fail("empty", "value is empty after trimming")
+    return _check_shared_doi(doi, metadata_type)
+
+
+def check_abstract(abstract: Any, title: Any = None) -> ValidationResult:
+    if isinstance(abstract, str) and abstract == "":
+        return BaseFieldValidation._ok()
+    return _check_shared_abstract(abstract, title)
 
 
 def check_author(author: Any) -> ValidationResult:

@@ -2,7 +2,7 @@
 
 ## 实现位置
 
-规则注册、字段映射和 Paper 专用的质量等级、资源、OA 及 locations 检查函数位于 [rule_paper.py](../../dingo/model/rule/scibase/rule_paper.py)，其余共享字段检查函数及标签定义位于 [base_check_paper.py](../../dingo/model/rule/scibase/base_check_paper.py)。
+规则注册、字段映射和 Paper 专用检查位于 [rule_paper.py](../../dingo/model/rule/scibase/rule_paper.py)，共享字段检查位于 [base_check_paper.py](../../dingo/model/rule/scibase/base_check_paper.py)。
 
 ## 标签约定
 
@@ -20,7 +20,7 @@
 |---|---:|
 | `metadata_type` | 5 |
 | `metadata_quality_tag` | 6 |
-| `doi` | 6 |
+| `doi` | 7 |
 | `title` | 36 |
 | `abstract` | 45 |
 | `language` | 4 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **451** |
+| **合计** | **452** |
 
 ## metadata_type
 
@@ -114,7 +114,8 @@
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `doi` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
-| `empty` | 值为空 | 若论文 DOI 为空，则标记。 |
+| `null` | 值为 null | 字段值为 `null` 时标记。 |
+| `empty` | 值仅含空白 | 字段值仅由空白字符组成时标记。 |
 | `not_lowercase` | 不是小写字母 | 若 DOI 不是小写，则标记。 |
 | `format_invalid` | 格式不符合要求 | DOI 去除首尾空白后不符合 `10.<4～9 位数字>/<非空后缀>`；后缀不能含空白或竖线，DOI URL 也不符合。 |
 | `error_prefix` | 前缀不符合要求 | 提取 DOI 的 `/` 前缀；命中 3 个测试前缀 `10.0000`、`10.0001`、`10.5555` 时标记。 |
@@ -167,8 +168,8 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `abstract` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `empty` | 值为空 | 若去除首尾空格后内容为空，则标记。 |
-| `too_short` | 内容过短 | 若去除首尾空格后长度小于 20 个字符，则标记。 |
+| `empty` | 值仅含空白 | 字段值仅由空白字符组成时标记。 |
+| `too_short` | 内容过短 | 非空摘要去除首尾空白后长度小于 20 个字符时标记。 |
 | `too_long` | 内容过长 | 若去除首尾空格后长度大于 6000 个字符，则标记。 |
 | `html_tag.formatting` | 包含普通排版标签 | 包含普通行内排版标签，如 `<i>`、`<b>`、`<strong>`、`<em>`、`<u>`、`<scp>`、`<tt>`，包括闭合标签和带属性的标签。 |
 | `html_tag.structure` | 包含结构或布局标签 | 包含 `<p>`、`<br>`、`<div>`、`<span>`、`<h1>`～`<h6>`、`<pre>`、列表及表格等 HTML 结构标签。 |

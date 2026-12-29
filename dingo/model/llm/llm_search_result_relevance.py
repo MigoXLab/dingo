@@ -16,6 +16,7 @@ grading of search traces during RetrievalExecutor's open evaluation phase.
 from __future__ import annotations
 import json
 import logging
+import math
 import re
 import statistics
 import time
@@ -263,9 +264,36 @@ def _clamp_score(value: Any) -> float:
     return max(0.0, min(1.0, _coerce_float(value)))
 
 
+def _read_number(value: Any) -> float | None:
+    """Return ``value`` as a finite float, or None when it is not a usable number.
+
+    Null, a bool, NaN/inf, and a non-numeric value are not scores.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return number
+
+
 def _grade_from_dict(data: dict[str, Any]) -> RelevanceGrade:
+    # Mirror the lenient parser: the reply is usable when either the overall
+    # ``score`` or ``query_relevance`` is a number, and ``query_relevance``
+    # stands in for a missing ``score``. A reply parsed as a dict but carrying
+    # neither (or only null/NaN/non-numeric values) is not a zero-relevance
+    # verdict; it is an unusable judge reply, flagged like the non-dict reply
+    # and the no-number lenient reply rather than graded 0.0.
+    score = _read_number(data.get("score"))
+    query_relevance = _read_number(data.get("query_relevance"))
+    if score is None and query_relevance is None:
+        return RelevanceGrade(error=f"grade response has no usable score: {str(data)[:200]}")
+    overall = score if score is not None else query_relevance
     return RelevanceGrade(
-        score=_clamp_score(data.get("score", 0.0)),
+        score=_clamp_score(overall),
         query_relevance=_clamp_score(data.get("query_relevance", 0.0)),
         result_quality=_clamp_score(data.get("result_quality", 0.0)),
         content_issues=bool(data.get("content_issues", False)),

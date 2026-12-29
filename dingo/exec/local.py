@@ -473,6 +473,7 @@ class LocalExecutor(ExecProto):
 
     def get_info_list(self, high_quality: bool) -> list:
         info_list = []
+        seen_ids = set()
 
         save_raw = self.input_args.executor.result_save.raw
         output_path = self.summary.output_path
@@ -488,6 +489,14 @@ class LocalExecutor(ExecProto):
                 with open(file_path, 'r', encoding='utf-8') as f:
                     for line in f:
                         data = json.loads(line.strip())
+
+                        # A record is saved once per field and label, so it can be
+                        # in several files. field_list may leave out dingo_id.
+                        dingo_id = data.get('dingo_id')
+                        if dingo_id is not None:
+                            if dingo_id in seen_ids:
+                                continue
+                            seen_ids.add(dingo_id)
 
                         if save_raw:
                             eval_status = data['dingo_result']['eval_status']

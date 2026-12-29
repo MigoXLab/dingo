@@ -33,9 +33,9 @@
 | `publication_published_date` | 5 |
 | `publication_published_year` | 3 |
 | `publication_venue_issn` | 4 |
-| `publication_venue_biblio_volume` | 4 |
-| `publication_venue_biblio_issue` | 4 |
-| `publication_venue_biblio_pages` | 6 |
+| `publication_venue_biblio_volume` | 3 |
+| `publication_venue_biblio_issue` | 3 |
+| `publication_venue_biblio_pages` | 3 |
 | `publication_venue_name_unified` | 5 |
 | `references` | 23 |
 | `related_works` | 23 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **456** |
+| **合计** | **450** |
 
 ## metadata_type
 
@@ -371,7 +371,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_volume` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若值不能转换为整数，则标记。 |
 
 ## publication_venue_biblio_issue
 
@@ -380,7 +379,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_issue` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若值不能转换为整数，则标记。 |
 
 ## publication_venue_biblio_pages
 
@@ -389,9 +387,6 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `publication_venue_biblio_pages` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_format` | 格式不符合要求 | 若不符合 `<起始页>-<结束页>` 格式，则标记。 |
-| `out_of_range` | 数值超出有效范围 | 若页码不是正数，则标记。 |
-| `page_order` | 页码顺序错误 | 若起始页大于结束页，则标记。 |
 
 ## publication_venue_name_unified
 

@@ -57,8 +57,8 @@
 | `access_xinghe_repository_page_cnt` | 3 |
 | `access_xinghe_repository_processed_path` | 4 |
 | `citation_count` | 4 |
-| `citation_normalized_percentile` | 9 |
-| `cited_by_percentile_year` | 9 |
+| `citation_normalized_percentile` | 10 |
+| `cited_by_percentile_year` | 10 |
 | `classifications` | 3 |
 | `concepts` | 3 |
 | `fieldsOfStudy` | 3 |
@@ -77,7 +77,7 @@
 | `track_id` | 4 |
 | `type` | 4 |
 | `unique_id` | 3 |
-| **合计** | **449** |
+| **合计** | **451** |
 
 ## metadata_type
 
@@ -643,14 +643,15 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `citation_normalized_percentile` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`。 |
+| `missing_key` | 子键缺失 | 对象须包含 `value`、`is_in_top_1_percent` 和 `is_in_top_10_percent`。 |
 | `value.null` | 值为 null | `value` 为 `null`。 |
-| `value.wrong_type` | 百分位值类型错误 | `value` 存在时须为数值，布尔值按类型错误处理。 |
+| `value.wrong_type` | 百分位值类型错误 | `value` 须为 JSON 数值，接受以整数形式表示的边界值 `0` 和 `1`。布尔值和字符串触发此标签。 |
 | `value.out_of_range` | 百分位值超出范围 | `value` 须在 0 到 1 之间，含边界。 |
 | `is_in_top_1_percent.null` | 值为 null | `is_in_top_1_percent` 为 `null`。 |
-| `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 存在时须为布尔值。 |
+| `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 须为布尔值。 |
 | `is_in_top_10_percent.null` | 值为 null | `is_in_top_10_percent` 为 `null`。 |
-| `is_in_top_10_percent.wrong_type` | 前 10% 标记类型错误 | `is_in_top_10_percent` 存在时须为布尔值。 |
+| `is_in_top_10_percent.wrong_type` | 前 10% 标记类型错误 | `is_in_top_10_percent` 须为布尔值。 |
 
 ## cited_by_percentile_year
 
@@ -659,14 +660,15 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `cited_by_percentile_year` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为对象或 `null`，允许空对象 `{}`。 |
+| `wrong_type` | 字段类型错误 | 值须为对象或 `null`。 |
+| `missing_key` | 子键缺失 | 对象须包含 `min` 和 `max`。 |
 | `min.null` | 值为 null | `min` 为 `null`。 |
-| `min.wrong_type` | 下界类型错误 | `min` 存在时须为数值，布尔值按类型错误处理。 |
+| `min.wrong_type` | 下界类型错误 | `min` 须为整数。浮点数、布尔值和字符串触发此标签。 |
 | `min.out_of_range` | 下界超出范围 | `min` 须在 0 到 100 之间，含边界。 |
 | `max.null` | 值为 null | `max` 为 `null`。 |
-| `max.wrong_type` | 上界类型错误 | `max` 存在时须为数值，布尔值按类型错误处理。 |
+| `max.wrong_type` | 上界类型错误 | `max` 须为整数。浮点数、布尔值和字符串触发此标签。 |
 | `max.out_of_range` | 上界超出范围 | `max` 须在 0 到 100 之间，含边界。 |
-| `range_order` | 上下界顺序错误 | 两个边界都存在时，`min` 须小于或等于 `max`。 |
+| `range_order` | 上下界顺序错误 | `min` 须小于或等于 `max`。 |
 
 ## classifications
 

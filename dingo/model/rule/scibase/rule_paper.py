@@ -623,17 +623,18 @@ def check_citation_normalized_percentile(citation_normalized_percentile: Any) ->
         return BaseFieldValidation._ok()
     if not isinstance(citation_normalized_percentile, dict):
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
-    if "value" in citation_normalized_percentile:
-        value = citation_normalized_percentile["value"]
-        if value is None:
-            return BaseFieldValidation._fail("value.null", "percentile value is null")
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
-        if not 0 <= value <= 1:
-            return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
+    if "value" not in citation_normalized_percentile:
+        return BaseFieldValidation._fail("missing_key", "missing key 'value'")
+    value = citation_normalized_percentile["value"]
+    if value is None:
+        return BaseFieldValidation._fail("value.null", "percentile value is null")
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
+    if not 0 <= value <= 1:
+        return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
     for key in ("is_in_top_1_percent", "is_in_top_10_percent"):
         if key not in citation_normalized_percentile:
-            continue
+            return BaseFieldValidation._fail("missing_key", f"missing key '{key}'")
         value = citation_normalized_percentile[key]
         if value is None:
             return BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
@@ -649,17 +650,15 @@ def check_cited_by_percentile_year(cited_by_percentile_year: Any) -> ValidationR
         return BaseFieldValidation._fail("wrong_type", "value must be an object")
     for key in ("min", "max"):
         if key not in cited_by_percentile_year:
-            continue
+            return BaseFieldValidation._fail("missing_key", f"missing key '{key}'")
         value = cited_by_percentile_year[key]
         if value is None:
             return BaseFieldValidation._fail(f"{key}.null", f"{key} is null")
-        if not isinstance(value, (int, float)) or isinstance(value, bool):
-            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be numeric")
+        if not isinstance(value, int) or isinstance(value, bool):
+            return BaseFieldValidation._fail(f"{key}.wrong_type", f"{key} must be an integer")
         if not 0 <= value <= 100:
             return BaseFieldValidation._fail(f"{key}.out_of_range", f"{key} must be between 0 and 100")
-    min_percentile = cited_by_percentile_year.get("min")
-    max_percentile = cited_by_percentile_year.get("max")
-    if min_percentile is not None and max_percentile is not None and min_percentile > max_percentile:
+    if cited_by_percentile_year["min"] > cited_by_percentile_year["max"]:
         return BaseFieldValidation._fail("range_order", "min must not be greater than max")
     return BaseFieldValidation._ok()
 

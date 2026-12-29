@@ -102,8 +102,12 @@ def test_paper_labels_null_for_all_nonnullable_fields():
     ("references", "[null]", "null"),
     ("publication_venue_issn", [None], "null"),
     ("keywords", ["physics", None], "null"),
-    ("citation_normalized_percentile", {"is_in_top_10_percent": None}, "is_in_top_10_percent.null"),
-    ("cited_by_percentile_year", {"max": None}, "max.null"),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99, "is_in_top_1_percent": False, "is_in_top_10_percent": None},
+        "is_in_top_10_percent.null",
+    ),
+    ("cited_by_percentile_year", {"min": 0, "max": None}, "max.null"),
     ("access_xinghe_repository_sha256", [None], "null"),
 ])
 def test_paper_labels_nested_nulls(field, value, suffix):
@@ -166,15 +170,28 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("fwci", Decimal("sNaN"), "out_of_range"),
     ("fwci", "0.3887", "wrong_type"),
     ("citation_normalized_percentile", None, None),
-    ("citation_normalized_percentile", {"value": 0.99962, "is_in_top_1_percent": True}, None),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99962, "is_in_top_1_percent": True, "is_in_top_10_percent": True},
+        None,
+    ),
+    ("citation_normalized_percentile", {"value": 0, "is_in_top_1_percent": False, "is_in_top_10_percent": False}, None),
     ("citation_normalized_percentile", {"value": 1.1}, "value.out_of_range"),
     ("citation_normalized_percentile", {"value": True}, "value.wrong_type"),
-    ("citation_normalized_percentile", {"is_in_top_10_percent": 1}, "is_in_top_10_percent.wrong_type"),
+    (
+        "citation_normalized_percentile",
+        {"value": 0.99, "is_in_top_1_percent": True, "is_in_top_10_percent": 1},
+        "is_in_top_10_percent.wrong_type",
+    ),
     ("cited_by_percentile_year", None, None),
     ("cited_by_percentile_year", {"min": 99, "max": 100}, None),
+    ("cited_by_percentile_year", {"min": 0, "max": 0}, None),
     ("cited_by_percentile_year", {"min": 100, "max": 99}, "range_order"),
-    ("cited_by_percentile_year", {"max": 101}, "max.out_of_range"),
+    ("cited_by_percentile_year", {"min": 0, "max": 101}, "max.out_of_range"),
     ("cited_by_percentile_year", {"min": "0"}, "min.wrong_type"),
+    ("cited_by_percentile_year", {"min": 99.0, "max": 100}, "min.wrong_type"),
+    ("cited_by_percentile_year", {"min": 0, "max": 99.5}, "max.wrong_type"),
+    ("cited_by_percentile_year", {"min": 0, "max": True}, "max.wrong_type"),
     ("track_id", "b3bca202-fd0f-19b1-9823-c5188119a367", "invalid_format"),
     ("track_id", "", "invalid_format"),
     ("type", ["new-source-type"], None),
@@ -187,6 +204,23 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("field, values", [
+    ("citation_normalized_percentile", {"value": 0.5, "is_in_top_1_percent": False, "is_in_top_10_percent": False}),
+    ("cited_by_percentile_year", {"min": 25, "max": 50}),
+])
+def test_paper_percentile_objects_require_all_keys(field, values):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+
+    assert model.eval(Data(**{field: {}})).label == [f"{field}.missing_key"]
+    for key in values:
+        incomplete = values.copy()
+        del incomplete[key]
+        result = model.eval(Data(**{field: incomplete}))
+        assert result.label == [f"{field}.missing_key"]
+        assert result.reason == [f"{field}: missing key '{key}'"]
 
 
 @pytest.mark.parametrize("has_fulltext, expected_status", [

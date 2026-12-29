@@ -13,8 +13,9 @@ Features:
 """
 
 import json
+import math
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail, QualityLabel
@@ -342,6 +343,28 @@ class LLMScout(BaseOpenAI):
             "meta": context.get("meta", {})
         }
 
+    @staticmethod
+    def _usable_sub_score(dimension: Any) -> Optional[float]:
+        """A dimension's sub-score as a finite number, or None when it has none.
+
+        A dimension object present but without a numeric ``score`` is unscored,
+        not a zero. Counting it as 0.0 with its full weight drags the weighted
+        match score down and can demote a qualified target a tier; excluding it
+        instead scores the target on the dimensions the judge actually graded.
+        """
+        if not isinstance(dimension, dict):
+            return None
+        raw = dimension.get("score")
+        if raw is None or isinstance(raw, bool):
+            return None
+        try:
+            score = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if math.isnan(score) or math.isinf(score):
+            return None
+        return score
+
     @classmethod
     def _calculate_match_score(cls, scoring_breakdown: Dict) -> Tuple[float, str]:
         """Calculate weighted match score from sub-scores."""
@@ -350,7 +373,7 @@ class LLMScout(BaseOpenAI):
 
         for dimension, weight in SCORE_WEIGHTS.items():
             if dimension in scoring_breakdown:
-                sub_score = scoring_breakdown[dimension].get("score", 0.0)
+                sub_score = cls._usable_sub_score(scoring_breakdown[dimension])
                 if sub_score is not None:
                     total_score += sub_score * weight
                     total_weight += weight

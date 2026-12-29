@@ -176,12 +176,14 @@ class MultiTurnDialogConverter(BaseConverter):
 
             if multi_turn_mode == "all":
                 # Concatenate all turns into single content string
-                content_str = ""
-                for i, turn in enumerate(history):
-                    if i > 0:
-                        content_str += "\n\n"
-                    content_str += f"user: {turn.get('user', '')}"
-                    content_str += f"\n\nassistant: {turn.get('bot', '')}"
+                # A role/content message holds one side of a turn, so write only
+                # the sides that are present.
+                content_str = "\n\n".join(
+                    f"{speaker}: {turn[key]}"
+                    for turn in history
+                    for key, speaker in (("user", "user"), ("bot", "assistant"))
+                    if key in turn
+                )
 
                 data_dict = {
                     "origin": j,

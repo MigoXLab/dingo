@@ -756,6 +756,7 @@ def test_paper_locations_checks_later_items(bad_item, expected_label):
     [{**_paper_location(), "license": "", "is_oa": "true"}],
     [{**_paper_location(), "is_oa": "false"}],
     [{**_paper_location(), "license": "", "is_oa": "unknown", "extra": "allowed"}],
+    [{**_paper_location(), "source": None}],
 ])
 def test_paper_locations_valid_structure(locations):
     model = rule_paper.RulePaperFieldValidation()
@@ -924,14 +925,6 @@ def test_paper_locations_source_empty_and_type_errors_accumulate():
     )
 
 
-def test_paper_locations_source_rejects_null():
-    model = rule_paper.RulePaperFieldValidation()
-    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["locations"]})
-    result = model.eval(Data(locations=[{**_paper_location(), "source": None}]))
-    assert result.label == ["locations.source.null"]
-    assert result.reason == ["locations: item[0].source is null"]
-
-
 def test_paper_locations_source_accepts_null_for_all_required_keys():
     location = {**_paper_location(), "source": dict.fromkeys(PAPER_SOURCE_KEYS)}
     assert rule_paper.check_locations([location]) == (False, [], [])
@@ -954,6 +947,7 @@ def test_paper_locations_source_allows_extra_keys():
 @pytest.mark.parametrize("key, value", [
     ("id", 1), ("display_name", []), ("issn_l", 1), ("issn", [1]),
     ("is_oa", 2), ("is_in_doaj", "false"), ("is_core", 2), ("listed_in", [False]),
+    ("is_oa", 0.0), ("is_in_doaj", "1"), ("is_core", -1), ("listed_in", ("doaj",)),
     ("type", {}), ("host_organization", []), ("host_organization_name", True),
     ("host_organization_lineage", ""), ("host_organization_lineage_names", [{}]),
 ])
@@ -1037,7 +1031,8 @@ def test_paper_locations_is_published_requires_boolean(is_published):
     )
 
 
-def test_paper_locations_integer_flags_match_submitted_version():
+@pytest.mark.parametrize("source_flag", [0, 1])
+def test_paper_locations_integer_flags_match_submitted_version(source_flag):
     location = {
         "is_oa": "false",
         "license": "",
@@ -1050,11 +1045,11 @@ def test_paper_locations_integer_flags_match_submitted_version():
             "issn_l": None,
             "issn": None,
             "display_name": "DOAJ (DOAJ: Directory of Open Access Journals)",
-            "is_oa": 0,
-            "is_in_doaj": 0,
+            "is_oa": source_flag,
+            "is_in_doaj": source_flag,
             "type": "repository",
             "listed_in": [],
-            "is_core": 0,
+            "is_core": source_flag,
             "host_organization": None,
             "host_organization_name": None,
             "host_organization_lineage": [],

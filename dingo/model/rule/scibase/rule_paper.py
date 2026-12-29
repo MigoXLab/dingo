@@ -253,7 +253,7 @@ def check_locations(locations: Any) -> ValidationResult:
 
     def _check_source(source: Any) -> ValidationResult:
         if source is None:
-            return BaseFieldValidation._fail("source.null", "source is null")
+            return BaseFieldValidation._ok()
         if not isinstance(source, dict):
             return BaseFieldValidation._fail("source.wrong_type", "source must be an object")
         if not source:

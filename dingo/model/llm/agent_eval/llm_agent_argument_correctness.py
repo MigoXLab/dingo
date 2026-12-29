@@ -10,7 +10,7 @@ from typing import List
 
 from dingo.io.input import Data, RequiredField
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info
 
 
 @Model.llm_register("LLMAgentArgumentCorrectness")
@@ -26,6 +26,12 @@ class LLMAgentArgumentCorrectness(BaseLLMAgentEval):
     each tool received correct, well-formed, and contextually appropriate
     arguments, without requiring ground-truth argument values.
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentArgumentCorrectness",
+        "Uses a referenceless LLM judge to assess whether every tool call "
+        "supplies complete, well-typed, and contextually appropriate arguments.",
+    )
 
     eval_layer = "action"
     input_data_type = "tool_calls"
@@ -50,8 +56,6 @@ List specific argument issues found (wrong value, missing required argument, typ
 A score of 10 means all tool calls had perfectly correct arguments.
 A score of 0 means all tool calls had wrong or missing arguments.
 
-Respond in the same language as the input content for the "reason" field.
-
 Return your evaluation as a JSON object with this exact schema:
 {
   "correct_args": <integer>,
@@ -66,9 +70,7 @@ Do not include any text outside the JSON object."""
     @classmethod
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for argument correctness evaluation."""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Objective

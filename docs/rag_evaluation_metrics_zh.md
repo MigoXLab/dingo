@@ -542,6 +542,8 @@ LLMRAGAnswerRelevancy.dynamic_config = EvaluatorLLMArgs(
 Faithfulness = (上下文支持的声明数 / 总声明数) × 10
 ```
 
+分数由判官给出的 verdict 计算，不采用判官自己写的总分。响应缺少 `statements` 列表，或某个 verdict 不是 0 或 1 时，记为执行错误，不给分数。判官没有提取到任何陈述时，沿用它给出的分数（未给出则为 0）；这个分数不是 0 到 10 的数字时，同样记为执行错误。
+
 **输入要求**:
 - `user_input`: 用户问题（生成答案时需要）
 - `response`: RAG系统生成的答案
@@ -583,6 +585,8 @@ Answer Relevancy = (1/N) × Σ cosine_sim(E_gi, E_o)
 - 分子: 所有余弦相似度的总和，\sum 符号表示累加
 - 分母: 生成的问题数量 N，用于计算平均值
 ```
+
+所有回复都把答案标为不置可否时得 0 分。除此之外，只要有一个回复缺少 `question`，或某个 `noncommittal` 不是 0 或 1，就记为执行错误，不给分数。
 
 **输入要求**:
 - `user_input`: 用户问题
@@ -643,6 +647,8 @@ Context Relevancy = (相关上下文数 / 总上下文数) × 10
 - 不相关上下文：平均分 < 阈值
 ```
 
+响应中的 `rating` 不是 0、1 或 2 时，记为执行错误，不给分数。
+
 **输入要求**:
 - `user_input`: 用户问题
 - `retrieved_contexts`: 检索到的上下文列表
@@ -685,6 +691,8 @@ Context Recall = (上下文支持的参考声明数 / 参考中总声明数) × 
 分子：retrieved_contexts 能支持的参考答案中的陈述数
 分母：reference 中总声明数
 ```
+
+响应缺少 `classifications` 列表，或某个 `attributed` 不是 0 或 1 时，记为执行错误，不给分数。列表为空时得 0 分。
 
 **输入要求**:
 - `user_input`: 用户问题
@@ -731,6 +739,8 @@ Context Precision = Σ(Precision@k × v_k) / top K 中相关项总数
 - Precision@k: 前k个文档中的精确率，0.0 到 1.0
 - Precision@k = 前k个文档中相关的数量 / k
 ```
+
+每个上下文的排名都影响分数，因此只要有一个上下文的 `verdict` 读不出 true 或 false，整条数据就记为执行错误，不给分数。
 
 **输入要求**:
 - `user_input`: 用户问题

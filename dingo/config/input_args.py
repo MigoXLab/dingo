@@ -1,6 +1,6 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationInfo, field_validator
 
 
 class DatasetHFConfigArgs(BaseModel):
@@ -12,11 +12,12 @@ class DatasetS3ConfigArgs(BaseModel):
     s3_ak: str = ""
     s3_sk: str = ""
     s3_endpoint_url: str = ""
-    s3_bucket: str = ""
-    s3_addressing_style: str = "path"
+    s3_addressing_style: Literal["auto", "path", "virtual"] = "path"
 
 
 class DatasetSqlArgs(BaseModel):
+    model_config = {"validate_assignment": True}
+
     dialect: str = ''
     driver: str = ''
     username: str = ''
@@ -26,6 +27,17 @@ class DatasetSqlArgs(BaseModel):
     database: str = ''
     connect_args: str = ''  # 连接参数，如 ?charset=utf8mb4
     engine_args: str = ''  # SQLAlchemy 引擎参数，如 pool_recycle=1800&pool_pre_ping=true
+    export_jsonl: bool = False
+    delete_jsonl: bool = False
+
+    @field_validator("export_jsonl", "delete_jsonl")
+    @classmethod
+    def validate_jsonl_options(cls, value: bool, info: ValidationInfo) -> bool:
+        export_jsonl = value if info.field_name == "export_jsonl" else info.data.get("export_jsonl")
+        delete_jsonl = value if info.field_name == "delete_jsonl" else info.data.get("delete_jsonl")
+        if delete_jsonl and not export_jsonl:
+            raise ValueError("delete_jsonl=true requires export_jsonl=true")
+        return value
 
 
 class DatasetExcelArgs(BaseModel):
@@ -76,7 +88,7 @@ class ExecutorResultSaveArgs(BaseModel):
     bad: bool = True
     good: bool = False
     all_labels: bool = False
-    raw: bool = False
+    raw: bool = True
     merge: bool = False  # 如果为True，所有数据写入同一个jsonl文件，不分文件夹
     limit: Optional[int] = None  # 每个输出文件最多写入条数，None表示不限制
     field_list: Optional[List[str]] = None  # 仅保存指定字段；若均不存在则报错
@@ -185,6 +197,7 @@ class EvalPipline(BaseModel):
 
 
 class InputArgs(BaseModel):
+    task_id: str = ""
     task_name: str = "dingo"
     input_path: str = "test/data/test_local_json.json"
     output_path: str = "outputs/"
@@ -194,3 +207,130 @@ class InputArgs(BaseModel):
     dataset: DatasetArgs = DatasetArgs()
     executor: ExecutorArgs = ExecutorArgs()
     evaluator: List[EvalPipline] = []
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Return a config snapshot containing only explicitly approved fields."""
+        # Security allowlist: fields omitted here are excluded by default.
+        safe_serialization_fields: Dict[str, Any] = {
+            "task_id": ...,
+            "task_name": ...,
+            "input_path": ...,
+            "output_path": ...,
+            "log_level": ...,
+            "dataset": {
+                "source": ...,
+                "format": ...,
+                "hf_config": {
+                    "huggingface_split",
+                    "huggingface_config_name",
+                },
+                "s3_config": {
+                    "s3_endpoint_url",
+                    "s3_addressing_style",
+                },
+                "sql_config": {
+                    "dialect",
+                    "driver",
+                    "username",
+                    "host",
+                    "port",
+                    "database",
+                    "connect_args",
+                    "engine_args",
+                    "export_jsonl",
+                    "delete_jsonl",
+                },
+                "excel_config": {"sheet_name", "has_header"},
+                "csv_config": {
+                    "has_header",
+                    "encoding",
+                    "dialect",
+                    "delimiter",
+                    "quotechar",
+                },
+                "parquet_config": {"batch_size", "columns"},
+                "mineru_config": {"include_types"},
+            },
+            "executor": {
+                "start_index": ...,
+                "end_index": ...,
+                "max_workers": ...,
+                "batch_size": ...,
+                "multi_turn_mode": ...,
+                "result_save": {
+                    "bad",
+                    "good",
+                    "all_labels",
+                    "raw",
+                    "merge",
+                    "limit",
+                    "field_list",
+                    "full_field_sample_count",
+                },
+                "retrieval": {
+                    "backend": ...,
+                    "api_url": ...,
+                    "limit": ...,
+                    "retrieval_mode": ...,
+                    "sub_queries": ...,
+                    "search_type": ...,
+                    "sort_by": ...,
+                    "freshness_boost": ...,
+                    "filters": ...,
+                    "max_queries": ...,
+                    "title_fuzzy_enabled": ...,
+                    "title_fuzzy_threshold": ...,
+                    "title_fuzzy_margin": ...,
+                    "title_fuzzy_min_len": ...,
+                    "title_fuzzy_max_candidates": ...,
+                    "timeout": ...,
+                    "rate_limit": ...,
+                    "max_retries": ...,
+                    "max_workers": ...,
+                    "open_eval": {
+                        "enabled",
+                        "model",
+                        "api_url",
+                        "top_k",
+                        "aggregate",
+                        "max_workers",
+                        "prompt_mode",
+                        "expected_criteria",
+                    },
+                    "input_queries": ...,
+                },
+            },
+            "evaluator": {
+                "__all__": {
+                    "fields": ...,
+                    "evals": {
+                        "__all__": {
+                            "name": ...,
+                            "config": {
+                                "threshold": ...,
+                                "pattern": ...,
+                                "key_list": ...,
+                                "refer_path": ...,
+                                "model": ...,
+                                "api_url": ...,
+                                "embedding_config": {"model", "api_url"},
+                                "custom_metric": {
+                                    "metric",
+                                    "description",
+                                    "criteria",
+                                    "input_fields",
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        }
+
+        model_dump = getattr(self, "model_dump", None)
+        if callable(model_dump):
+            return model_dump(
+                include=safe_serialization_fields,
+                serialize_as_any=True,
+            )
+        return self.dict(include=safe_serialization_fields)

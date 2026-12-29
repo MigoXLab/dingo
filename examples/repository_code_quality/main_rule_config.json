@@ -1,0 +1,34 @@
+{
+  "task_name": "repository_code_main_rule_qc",
+  "input_path": "data.jsonl",
+  "output_path": "outputs/repository_code_main_rule_qc",
+  "dataset": {
+    "source": "repository_local",
+    "format": "repository_code_jsonl"
+  },
+  "executor": {
+    "max_workers": 4,
+    "batch_size": 64,
+    "result_save": {
+      "bad": true,
+      "good": true,
+      "all_labels": true,
+      "merge": true,
+      "raw": false
+    }
+  },
+  "evaluator": [
+    {
+      "fields": {},
+      "evals": [
+        {
+          "name": "RuleRepositoryCodeValidator",
+          "config": {
+            "clamav_enabled": true,
+            "gitleaks_enabled": true
+          }
+        }
+      ]
+    }
+  ]
+}

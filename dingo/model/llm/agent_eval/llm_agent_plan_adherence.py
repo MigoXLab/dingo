@@ -10,7 +10,7 @@ from typing import List
 
 from dingo.io.input import Data, RequiredField
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info
 
 
 @Model.llm_register("LLMAgentPlanAdherence")
@@ -26,6 +26,13 @@ class LLMAgentPlanAdherence(BaseLLMAgentEval):
     Deviations are classified as justified (e.g., adapting to unexpected
     obstacles) or unjustified (e.g., skipping steps without reason).
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentPlanAdherence",
+        "Compares the agent's original plan with its actual execution and "
+        "distinguishes justified adaptations from skipped, unrelated, or "
+        "otherwise unjustified deviations.",
+    )
 
     eval_layer = "reasoning"
     input_data_type = "plan_vs_execution"
@@ -48,8 +55,6 @@ Count:
 A score of 10 means perfect adherence (or all deviations were justified).
 A score of 0 means the agent completely ignored its plan without justification.
 
-Respond in the same language as the input content for the "reason" field.
-
 Return your evaluation as a JSON object with this exact schema:
 {
   "followed_steps": <integer>,
@@ -66,9 +71,7 @@ Do not include any text outside the JSON object."""
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for plan adherence evaluation."""
         task_goal = getattr(input_data, "context", "") or ""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Goal

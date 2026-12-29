@@ -4,12 +4,18 @@ from dingo.io.input import RequiredField
 from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.instruction_quality.score import read_score
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
 
 @Model.llm_register("LLMTextQualityV3")
 class LLMTextQualityV3(BaseOpenAI):
+    _metric_info = {
+        "category": "Pretrain Text Quality Assessment Metrics",
+        "metric_name": "LLMTextQualityV3",
+        "description": "Checks structure, readability, duplication, and safety. Unlike V2, it groups sublabels into four dimensions.",
+    }
     _required_fields = [RequiredField.CONTENT]
     prompt = """
 # Role
@@ -68,7 +74,9 @@ Please remember to output only a JSON format data, without any additional conten
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
 
         # 直接解析，不使用 ResponseScoreReason（因为该类不支持 type/name 字段）
-        score = response_json.get("score", 0)
+        score = read_score(response_json, "score")
+        if score not in (0, 1):
+            raise ConvertJsonError(f"score is neither 0 nor 1: {score}")
         type_list = response_json.get("type", [])
         name_list = response_json.get("name", [])
         reason_list = response_json.get("reason", [])

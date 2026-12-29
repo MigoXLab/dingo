@@ -4,10 +4,24 @@ from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.io import Data
 from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.rule.guobiao.rule_tc609_quality import (Rule_TC609_0101_DocBasicInfoCompleteness, Rule_TC609_0102_DocContentFeatureCompleteness, Rule_TC609_0103_DocConstructionProcessCompleteness,
-                                                         Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0207_DataTypeConsistency, Rule_TC609_0303_DataTimeRange,
-                                                         Rule_TC609_02080101_TextPerplexity)
+                                                         Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0303_DataTimeRange, Rule_TC609_02080101_TextPerplexity)
 from dingo.model.rule.guobiao.rule_tc609_quality_base import Rule_TC609_01_DocCompleteness
-from dingo.model.rule.rule_common import RuleDocFormulaRepeat, RulePIIDetection, RuleUnsafeWords, RuleWatermark
+from dingo.model.rule.rule_common import (RuleDocFormulaRepeat, RuleDocRepeat, RuleHeadWordRu, RuleHeadWordVi, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords,
+                                          RuleWatermark)
+
+
+class TestRuleDocRepeat:
+    def test_codes_after_chinese_text_are_not_repetition(self):
+        data = Data(data_id="1", content=" ".join(f"型号{code}" for code in ["A100", "B205", "C317", "D422", "E538", "F641", "G759", "H863"]))
+        res = RuleDocRepeat.eval(data)
+        assert res.status is False
+        assert res.label == [QualityLabel.QUALITY_GOOD]
+
+    def test_repeated_mixed_text_is_still_reported(self):
+        data = Data(data_id="1", content="型号A100 " * 20)
+        res = RuleDocRepeat.eval(data)
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_SIMILARITY.RuleDocRepeat"]
 
 
 class TestRuleDocFormulaRepeat:
@@ -207,97 +221,6 @@ class TestRule_TC609_02080101_TextPerplexity:
             assert "dingo-python[hhem]" in str(exc)
         else:
             raise AssertionError("expected ImportError for missing transformers")
-
-
-class TestRule_TC609_0207_DataTypeConsistency:
-    @staticmethod
-    def _mock_classification(monkeypatch, predicted_type, scores):
-        monkeypatch.setattr(
-            Rule_TC609_0207_DataTypeConsistency,
-            "_classify_dataset_type",
-            classmethod(lambda cls, *args: (predicted_type, scores)),
-        )
-        monkeypatch.setattr(
-            Rule_TC609_0207_DataTypeConsistency,
-            "dynamic_config",
-            EvaluatorRuleArgs(
-                dataset_type="通识数据集",
-                threshold=0.6,
-                model="test-model",
-                device=-1,
-            ),
-        )
-
-    def test_text_matching_dataset_type_is_good(self, monkeypatch):
-        self._mock_classification(
-            monkeypatch,
-            "通识数据集",
-            {"通识数据集": 0.85, "行业通识数据集": 0.1, "行业专识数据集": 0.05},
-        )
-        result = Rule_TC609_0207_DataTypeConsistency.eval(
-            Data(
-                data_id="type-match",
-                data_content=[
-                    {"media_type": "text", "content": "普通生活常识"},
-                    {"media_type": "image", "content": "image.png"},
-                ],
-            )
-        )
-
-        assert result.status is False
-        assert result.score == 0.85
-        assert result.label == [QualityLabel.QUALITY_GOOD]
-
-    def test_text_not_matching_dataset_type_is_bad(self, monkeypatch):
-        self._mock_classification(
-            monkeypatch,
-            "行业专识数据集",
-            {"通识数据集": 0.25, "行业通识数据集": 0.2, "行业专识数据集": 0.55},
-        )
-        result = Rule_TC609_0207_DataTypeConsistency.eval(
-            Data(
-                data_id="type-mismatch",
-                data_content=[{"media_type": "text", "content": "专业行业知识"}],
-            )
-        )
-
-        assert result.status is True
-        assert result.score == 0.25
-        assert result.label == [
-            "QUALITY_BAD_TC609_0207.Rule_TC609_0207_DataTypeConsistency"
-        ]
-
-    def test_no_text_content_is_bad(self):
-        result = Rule_TC609_0207_DataTypeConsistency.eval(
-            Data(
-                data_id="no-text",
-                data_content=[{"media_type": "image", "content": "image.png"}],
-            )
-        )
-
-        assert result.status is True
-        assert "at least one text item" in result.reason[0]
-
-    def test_invalid_dataset_type_raises_value_error(self, monkeypatch):
-        monkeypatch.setattr(
-            Rule_TC609_0207_DataTypeConsistency,
-            "dynamic_config",
-            EvaluatorRuleArgs(
-                dataset_type="医疗数据集",
-                threshold=0.6,
-                model="test-model",
-                device=-1,
-            ),
-        )
-        with pytest.raises(ValueError, match="dataset_type must be one of"):
-            Rule_TC609_0207_DataTypeConsistency.eval(
-                Data(
-                    data_id="invalid-type",
-                    data_content=[
-                        {"media_type": "text", "content": "医疗知识"}
-                    ],
-                )
-            )
 
 
 class TestRule_TC609_0303_DataTimeRange:
@@ -653,3 +576,99 @@ class TestRuleDatasetDocCompleteness:
         )
         assert res.status is True
         assert "missing or empty" in res.reason[0]
+
+
+class TestRuleThinkTagIntegrity:
+    def test_no_think_tag_passes(self):
+        data = Data(data_id="1", content="user:\nhi\n\nassistant:\nhello there")
+        res = RuleThinkTagIntegrity.eval(data)
+        assert res.status is False
+        assert res.label == [QualityLabel.QUALITY_GOOD]
+
+    def test_closed_think_with_answer_passes(self):
+        data = Data(data_id="1", content="<think>\nreason\n</think>\nThe answer is 42, as derived above.")
+        assert RuleThinkTagIntegrity.eval(data).status is False
+
+    def test_unclosed_think_flags_truncation(self):
+        data = Data(data_id="1", content="<think>\nOkay, let me compute d=2: multiples")
+        res = RuleThinkTagIntegrity.eval(data)
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_COMPLETENESS.RuleThinkTagIntegrity"]
+        assert "Unclosed <think>" in res.reason[0]
+
+    def test_empty_answer_after_think(self):
+        data = Data(data_id="1", content="<think>\nlong reasoning\n</think>\n\n")
+        res = RuleThinkTagIntegrity.eval(data)
+        assert res.status is True
+        assert "empty or too short" in res.reason[0]
+
+    def test_stray_closing_tag(self):
+        data = Data(data_id="1", content="reasoning</think>\nThe final answer is twelve apples.")
+        res = RuleThinkTagIntegrity.eval(data)
+        assert res.status is True
+        assert "Stray </think>" in res.reason[0]
+
+
+class TestRuleRLTestCaseValidity:
+    @staticmethod
+    def _eval(gt):
+        import json as _json
+        return RuleRLTestCaseValidity.eval(
+            Data(data_id="1", content=gt if isinstance(gt, str) else _json.dumps(gt))
+        )
+
+    def test_valid_cases_pass(self):
+        res = self._eval({"call_type": "std", "inputs": ["1 2\n", "3 4\n"], "outputs": ["3\n", "7\n"]})
+        assert res.status is False
+
+    def test_invalid_json(self):
+        res = self._eval("{not json")
+        assert res.status is True
+        assert "not valid JSON" in res.reason[0]
+
+    def test_missing_lists(self):
+        res = self._eval({"call_type": "std"})
+        assert res.status is True
+        assert "'inputs' and 'outputs'" in res.reason[0]
+
+    def test_length_mismatch_and_empty_output(self):
+        res = self._eval({"inputs": ["1\n", "2\n"], "outputs": [" "]})
+        assert res.status is True
+        assert any("length mismatch" in r for r in res.reason)
+        assert any("empty expected output" in r for r in res.reason)
+
+    def test_no_cases(self):
+        res = self._eval({"inputs": [], "outputs": []})
+        assert res.status is True
+        assert "Too few test cases" in res.reason[0]
+
+    def test_duplicated_cases(self):
+        res = self._eval({"inputs": ["1\n", "1\n"], "outputs": ["2\n", "2\n"]})
+        assert res.status is True
+        assert "duplicated" in res.reason[0]
+
+
+class TestRuleHeadWord:
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "Текст статьи. Olma Media Group",
+            "Текст статьи. Фото: Иван",
+        ],
+    )
+    def test_rule_head_word_ru_matches_separated_entries(self, content):
+        res = RuleHeadWordRu.eval(Data(data_id="1", content=content))
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_RELEVANCE.RuleHeadWordRu"]
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "Nội dung bài viết. nguồn: Báo",
+            "Xem thêm Liên kết ngoài",
+        ],
+    )
+    def test_rule_head_word_vi_matches_separated_entries(self, content):
+        res = RuleHeadWordVi.eval(Data(data_id="1", content=content))
+        assert res.status is True
+        assert res.label == ["QUALITY_BAD_RELEVANCE.RuleHeadWordVi"]

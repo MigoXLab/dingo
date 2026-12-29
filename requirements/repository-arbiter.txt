@@ -1,0 +1,4 @@
+# Install only in a separate Python 3.10+ environment, never the main Dingo venv.
+# Main grammar pack >=1.13 is cross-checked against the older 0.9 series.
+tree-sitter-language-pack>=0.9,<1.0
+tree-sitter>=0.23,<1.0

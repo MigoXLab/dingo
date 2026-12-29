@@ -11,7 +11,7 @@ from typing import List
 from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info
 from dingo.utils import log
 
 
@@ -27,6 +27,13 @@ class LLMAgentErrorRecovery(BaseLLMAgentEval):
     If no errors are found in the content, the evaluator short-circuits
     and returns score=1.0 (pass) without calling the LLM.
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentErrorRecovery",
+        "Uses an LLM judge to assess whether the agent detected execution errors, "
+        "chose appropriate recovery actions, and recovered successfully; traces "
+        "without errors pass directly.",
+    )
 
     eval_layer = "recovery"
     input_data_type = "error_events"
@@ -57,8 +64,6 @@ Assess the overall recovery **score** from 0 to 10:
 - 4-6: Agent recovered from some errors but used suboptimal approaches
 - 1-3: Agent attempted recovery but largely failed
 - 0: Agent did not attempt recovery or made errors worse
-
-Respond in the same language as the input content for the "reason" field.
 
 Return your evaluation as a JSON object with this exact schema:
 {
@@ -96,9 +101,7 @@ Do not include any text outside the JSON object."""
     @classmethod
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for error recovery evaluation."""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Objective
@@ -121,15 +124,29 @@ Evaluate the agent's error recovery and return the JSON evaluation.{lang_hint}""
         this class's ``build_messages`` and inherited ``process_response`` — no
         need to duplicate the retry loop and error fallback here.
         """
+        empty_result = cls._empty_input_result(input_data)
+        if empty_result is not None:
+            return empty_result
+
         content = getattr(input_data, "content", "") or ""
 
         if not cls._has_error_events(content):
-            log.info(f"{cls.__name__}: No error events detected, returning pass")
+            log.info(f"{cls.__name__}: No error events detected, marking N/A")
             result = EvalDetail(metric=cls.__name__)
             result.status = False
-            result.label = [QualityLabel.QUALITY_GOOD]
-            result.score = 1.0
-            result.reason = ["No error events found in execution trace; recovery evaluation skipped."]
+            result.applicable = False      # N/A：从聚合分母剔除，而非给满分
+            # Decided before the model was called: this check does not
+            # apply to a run of this shape, which says nothing about the
+            # run's quality either way.
+            result.not_applicable_kind = "structural"
+            # …and which reason, in a form the UI can translate. The prose below
+            # is English by construction, and a reader on a Chinese page was
+            # shown it verbatim. Set here because the branch that declines is
+            # the only place that knows why.
+            result.not_applicable_code = "no_errors"
+            result.score = None
+            result.verdict = "n/a"
+            result.reason = ["No error events found in execution trace; recovery not applicable."]
             return result
 
         return super().eval(input_data)

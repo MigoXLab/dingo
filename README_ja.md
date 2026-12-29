@@ -664,6 +664,10 @@ executor = Executor.exec_map["spark"](input_args, spark_session=spark, spark_rdd
 result = executor.execute()
 ```
 
+### 保存済みの判定のレビュー
+
+`dingo calibrate-judge --input panel.jsonl` を使うと、保存済みの判定を独立してレビューされた人手ラベルと比較できます。レポートは評価項目ごとに一致率、方向別の誤り、カバレッジを示し、モデルは呼び出しません。`--human-field <フィールド名>` を付けると、`result_save.merge: true` のときに Dingo が書き出す `all_results.jsonl` を直接読み込めます。入力形式と分母については[判定キャリブレーションガイド](docs/judge_calibration.md)を参照してください。
+
 ### 検索ベンチマーク評価
 
 検索 API を MTEB 標準検索ベンチマーク（SciFact、SCIDOCS など）で評価し、NDCG、Recall、MRR などの指標を算出します。
@@ -718,7 +722,7 @@ print(result)
 2. **詳細レポート**: 各ルール違反の具体的な問題
 
 レポートの説明：
-1. **score**: `num_good` / `total`
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` は、どの評価も適用されなかったレコード（例：LLM ジャッジの呼び出し失敗）の数です。これらは `num_good` と `total` には含まれますが、score からは除外されます。適用されたレコードがない場合、score は 0 です。`execution_errors` は、実行に失敗した評価の数をフィールドと評価器ごとに示します（例：`{"content": {"LLMInstructionClarity": 2}}`）。`num_not_applicable` に含まれない、他の評価器が判定したレコードも対象で、`result_save` の設定には左右されません。失敗がない場合、このキーは出力されません。
 2. **type_ratio**: タイプの数 / 総数, 例: `QUALITY_BAD_COMPLETENESS` / `total`
 
 サマリー例：
@@ -734,6 +738,7 @@ print(result)
     "num_good": 1,
     "num_bad": 1,
     "total": 2,
+    "num_not_applicable": 0,
     "type_ratio": {
         "content": {
             "QUALITY_BAD_COMPLETENESS.RuleColonEnd": 0.5,

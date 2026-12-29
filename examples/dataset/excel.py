@@ -21,6 +21,7 @@ if __name__ == '__main__':
             "result_save": {
                 "bad": True,
                 "good": True,
+                # .xlsx 的日期、时间和时长列在 raw 输出中保留为字符串。
                 "raw": True,
             }
         },

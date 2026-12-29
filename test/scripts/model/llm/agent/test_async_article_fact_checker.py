@@ -531,7 +531,8 @@ class TestAsyncEvalWithMocks:
 
         result = asyncio.run(run())
 
-        assert result.status is True
+        assert result.not_applicable_kind == "execution_error"  # not a quality issue
+        assert result.status is False
         assert any("No claims" in str(r) for r in result.reason)
 
 

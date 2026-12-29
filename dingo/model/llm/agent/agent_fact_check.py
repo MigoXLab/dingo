@@ -212,7 +212,7 @@ Always include SOURCES with specific URLs when you perform web searches."""
         # Check for execution errors
         if not agent_result.get('success', True):
             error_msg = agent_result.get('error', 'Unknown error')
-            return cls._create_error_result(error_msg)
+            return cls._create_error_result(error_msg, agent_result.get('error_type', 'AGENT_ERROR'))
 
         # Extract agent output with defensive checks
         output = agent_result.get('output', '')
@@ -232,7 +232,8 @@ Always include SOURCES with specific URLs when you perform web searches."""
         except Exception as e:
             # If parsing fails, treat as error rather than false positive/negative
             return cls._create_error_result(
-                f"Failed to parse agent output: {str(e)}\nOutput: {output[:200]}..."
+                f"Failed to parse agent output: {str(e)}\nOutput: {output[:200]}...",
+                type(e).__name__
             )
 
         # Build result
@@ -400,21 +401,18 @@ Always include SOURCES with specific URLs when you perform web searches."""
         return False
 
     @classmethod
-    def _create_error_result(cls, error_message: str) -> EvalDetail:
+    def _create_error_result(cls, error_message: str, error_name: str = "AGENT_ERROR") -> EvalDetail:
         """
         Create error result for agent execution or parsing failures.
 
         Args:
             error_message: Description of the error
+            error_name: Exception class name, if there is one
 
         Returns:
-            EvalDetail with error status
+            EvalDetail marked as an execution error
         """
-        result = EvalDetail(metric=cls.__name__)
-        result.status = True  # True indicates an issue/error
-        result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-        result.reason = [f"Agent evaluation failed: {error_message}"]
-        return result
+        return cls._execution_error(error_name, [f"Agent evaluation failed: {error_message}"])
 
     @classmethod
     def plan_execution(cls, input_data: Data) -> List[Dict[str, Any]]:

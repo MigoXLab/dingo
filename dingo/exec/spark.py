@@ -9,7 +9,7 @@ from pyspark.sql import SparkSession
 
 from dingo.config import InputArgs
 from dingo.exec.base import ExecProto, Executor
-from dingo.io import Data, ResultInfo, SummaryModel
+from dingo.io import Data, LabelStat, ResultInfo, SummaryModel
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 
@@ -80,6 +80,8 @@ class SparkExecutor(ExecProto):
     def _aggregate_eval_details(acc, item):
         """聚合单个 item 的 eval_details 到累加器中，同时收集 scores"""
         eval_details_dict = item.get('eval_details', {})
+        statistics_details = item.get('_statistics_details', {})
+        label_path_counts = acc.setdefault('label_path_counts', {})
 
         # 遍历第一层：字段名，第二层是 List[EvalDetail] (序列化为 list of dicts)
         for field_key, eval_detail_list in eval_details_dict.items():
@@ -88,6 +90,8 @@ class SparkExecutor(ExecProto):
                 acc['label_counts'][field_key] = {}
             if field_key not in acc['metric_scores']:
                 acc['metric_scores'][field_key] = {}
+            if field_key not in label_path_counts:
+                label_path_counts[field_key] = {}
 
             # 遍历 List[EvalDetail]，同时收集指标分数和标签
             label_set = set()
@@ -114,6 +118,38 @@ class SparkExecutor(ExecProto):
                 else:
                     acc['label_counts'][field_key][label] += 1
 
+            label_path_set = {
+                path
+                for label in label_set
+                for path in SummaryModel.expand_label_paths(label)
+            }
+            for label_path in label_path_set:
+                label_path_counts[field_key][label_path] = (
+                    label_path_counts[field_key].get(label_path, 0) + 1
+                )
+
+        statistics_counts = acc.setdefault('statistics', {})
+        for field_key, eval_detail_list in statistics_details.items():
+            field_counts = statistics_counts.setdefault(field_key, {})
+            for eval_detail in eval_detail_list:
+                if isinstance(eval_detail, dict):
+                    metric = eval_detail.get('metric')
+                    statistics = eval_detail.get('statistics')
+                else:
+                    metric = eval_detail.metric
+                    statistics = eval_detail.statistics
+                if not metric or statistics is None:
+                    continue
+                metric_counts = field_counts.setdefault(metric, {})
+                for name, count in statistics.items():
+                    metric_counts[name] = metric_counts.get(name, 0) + count
+
+        execution_errors = acc.setdefault('execution_errors', {})
+        for field_key, metrics in item.get('_execution_errors', {}).items():
+            metric_counts = execution_errors.setdefault(field_key, {})
+            for metric in metrics:
+                metric_counts[metric] = metric_counts.get(metric, 0) + 1
+
         return acc
 
     @staticmethod
@@ -130,6 +166,12 @@ class SparkExecutor(ExecProto):
                     else:
                         acc1['label_counts'][field_key][label] += count
 
+        target_label_path_counts = acc1.setdefault('label_path_counts', {})
+        for field_key, label_dict in acc2.get('label_path_counts', {}).items():
+            target = target_label_path_counts.setdefault(field_key, {})
+            for label, count in label_dict.items():
+                target[label] = target.get(label, 0) + count
+
         # 合并 metric scores（按 field_key 分组）
         for field_key, metrics_dict in acc2['metric_scores'].items():
             if field_key not in acc1['metric_scores']:
@@ -139,6 +181,20 @@ class SparkExecutor(ExecProto):
                     acc1['metric_scores'][field_key][metric] = scores.copy()
                 else:
                     acc1['metric_scores'][field_key][metric].extend(scores)
+
+        target_statistics_counts = acc1.setdefault('statistics', {})
+        for field_key, metrics_dict in acc2.get('statistics', {}).items():
+            target = target_statistics_counts.setdefault(field_key, {})
+            for metric, statistics in metrics_dict.items():
+                metric_counts = target.setdefault(metric, {})
+                for name, count in statistics.items():
+                    metric_counts[name] = metric_counts.get(name, 0) + count
+
+        target_execution_errors = acc1.setdefault('execution_errors', {})
+        for field_key, metrics_dict in acc2.get('execution_errors', {}).items():
+            metric_counts = target_execution_errors.setdefault(field_key, {})
+            for metric, count in metrics_dict.items():
+                metric_counts[metric] = metric_counts.get(metric, 0) + count
 
         return acc1
 
@@ -174,19 +230,24 @@ class SparkExecutor(ExecProto):
 
             num_bad = self.bad_info_list.count()
             num_good = total - num_bad
+            num_not_applicable = data_info_list.filter(
+                lambda x: x.get("_not_applicable", False)
+            ).count()
             # Create summary
             self.summary = SummaryModel(
-                task_id=str(uuid.uuid1()),
+                task_id=self.input_args.task_id or str(uuid.uuid1()),
                 task_name=self.input_args.task_name,
                 # eval_group=self.input_args.executor.eval_group,
                 input_path=self.input_args.input_path if not self.spark_rdd else "",
                 output_path="",
                 create_time=create_time,
-                score=round((total - num_bad) / total * 100, 2) if total > 0 else 0,
                 num_good=num_good,
                 num_bad=num_bad,
                 total=total,
+                num_not_applicable=num_not_applicable,
+                input_args=self.input_args.to_dict(),
             )
+            self.summary.score = self.summary.calculate_score()
             # Generate detailed summary
             self.summary = self.summarize(self.summary)
             return self.summary
@@ -221,6 +282,9 @@ class SparkExecutor(ExecProto):
 
                 if r_i.eval_status:
                     result_info.eval_status = True
+                result_info.applicable_count += r_i.applicable_count
+                result_info.not_applicable_count += r_i.not_applicable_count
+                result_info.merge_execution_errors(r_i)
                 # Merge eval_details: Dict[str, List[EvalDetail]]
                 for k, v in r_i.eval_details.items():
                     if k not in result_info.eval_details:
@@ -228,7 +292,23 @@ class SparkExecutor(ExecProto):
                     else:
                         result_info.eval_details[k].extend(v)
 
-        return result_info.to_dict()
+                for k, v in r_i.statistics_details.items():
+                    if k not in result_info.statistics_details:
+                        result_info.statistics_details[k] = v
+                    else:
+                        result_info.statistics_details[k].extend(v)
+
+        result = result_info.to_dict()
+        result['_statistics_details'] = {
+            field_key: [
+                {"metric": item.metric, "statistics": item.statistics}
+                for item in eval_detail_list
+            ]
+            for field_key, eval_detail_list in result_info.statistics_details.items()
+        }
+        result['_not_applicable'] = result_info.not_applicable
+        result['_execution_errors'] = result_info.execution_errors
+        return result
 
     def evaluate_item(self, eval_fields: dict, eval_type: str, map_data: dict, eval_list: list) -> ResultInfo:
         result_info = ResultInfo()
@@ -238,11 +318,13 @@ class SparkExecutor(ExecProto):
             if eval_type == 'rule':
                 model_cls = Model.rule_name_map.get(e_c_i.name)
                 model = model_cls()
-                Model.set_config_rule(model, e_c_i.config)
-                # Backward compatibility for classmethod-based rules.
+                # Classmethod-based rules read the class-level dynamic_config. The
+                # registered class is shared, so do not change it.
                 eval_self = getattr(model.eval, "__self__", None)
                 if eval_self is model_cls:
-                    Model.set_config_rule(model_cls, e_c_i.config)
+                    model = Model.get_configured_rule(model_cls, e_c_i.config)
+                else:
+                    Model.set_config_rule(model, e_c_i.config)
             elif eval_type == 'llm':
                 model = Model.llm_name_map.get(e_c_i.name)
                 Model.set_config_llm(model, e_c_i.config)
@@ -256,8 +338,18 @@ class SparkExecutor(ExecProto):
             if tmp.status:
                 result_info.eval_status = True
 
+        result_info.count_applicability(eval_detail_list)
+
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
+        result_info.add_execution_errors(join_fields, eval_detail_list)
+        statistics_detail_list = [
+            item for item in eval_detail_list if item.statistics is not None
+        ]
+        if statistics_detail_list:
+            result_info.statistics_details = {
+                join_fields: statistics_detail_list
+            }
 
         # Decide which results to save based on configuration
         if self.input_args.executor.result_save.all_labels:
@@ -292,15 +384,27 @@ class SparkExecutor(ExecProto):
         # data_info_list 的每个元素是 Dict，包含 eval_details 字段
         if hasattr(self, 'data_info_list') and self.data_info_list:
             aggregated_results = self.data_info_list.aggregate(
-                {'label_counts': {}, 'metric_scores': {}},  # 初始累加器
+                {
+                    'label_counts': {},
+                    'label_path_counts': {},
+                    'metric_scores': {},
+                    'statistics': {},
+                    'execution_errors': {},
+                },  # 初始累加器
                 SparkExecutor._aggregate_eval_details,  # 聚合单个元素
                 SparkExecutor._merge_eval_details  # 合并累加器
             )
             type_ratio_counts = aggregated_results['label_counts']
+            label_path_counts = aggregated_results['label_path_counts']
             metric_scores = aggregated_results['metric_scores']
+            statistics = aggregated_results['statistics']
+            execution_errors = aggregated_results.get('execution_errors', {})
         else:
             type_ratio_counts = {}
+            label_path_counts = {}
             metric_scores = {}
+            statistics = {}
+            execution_errors = {}
 
         # 将计数转换为比例
         new_summary.type_ratio = {}
@@ -311,11 +415,35 @@ class SparkExecutor(ExecProto):
                     type_ratio_counts[field_name][eval_details] / new_summary.total, 6
                 )
 
+        new_summary.label_stats = {
+            field_name: [
+                LabelStat(
+                    label=label,
+                    sample_count=count,
+                    sample_ratio=round(count / new_summary.total, 6),
+                )
+                for label, count in sorted(label_counts.items())
+            ]
+            for field_name, label_counts in sorted(label_path_counts.items())
+        }
+
         # 添加收集到的 metric scores 到 summary（按 field_key 分组）
         for field_key, metrics in metric_scores.items():
             for metric_name, scores in metrics.items():
                 for score in scores:
                     new_summary.add_metric_score(field_key, metric_name, score)
+
+        for field_key, metrics in statistics.items():
+            for metric_name, metric_statistics in metrics.items():
+                new_summary.add_statistics(
+                    field_key,
+                    metric_name,
+                    metric_statistics,
+                )
+
+        for field_key, metrics in execution_errors.items():
+            for metric_name, count in metrics.items():
+                new_summary.add_execution_error(field_key, metric_name, count)
 
         # 计算 metrics 的平均分等统计信息
         new_summary.calculate_metrics_score_averages()

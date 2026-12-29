@@ -1,9 +1,15 @@
 import statistics
-from typing import Any, Dict
+from typing import Any, Dict, Iterable, List
 
 from pydantic import BaseModel, Field
 
 from dingo.io.output.eval_detail import TokenUsage
+
+
+class LabelStat(BaseModel):
+    label: str
+    sample_count: int
+    sample_ratio: float
 
 
 class SummaryModel(BaseModel):
@@ -18,13 +24,81 @@ class SummaryModel(BaseModel):
     num_good: int = 0
     num_bad: int = 0
     total: int = 0
+    # Records where every evaluation came back not applicable (applicable=False)
+    # and none found an issue, e.g. a judge call that failed or a rule that does
+    # not apply to the record. They stay in num_good and total, but not in score.
+    num_not_applicable: int = 0
+    # Failed evaluations as {field_key: {metric: count}}, whatever result_save keeps.
+    # A record that another evaluator judged is counted here but not in num_not_applicable.
+    execution_errors: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     type_count: Dict[str, Dict[str, int]] = Field(default_factory=dict)
     type_ratio: Dict[str, Dict[str, float]] = Field(default_factory=dict)
+    label_stats: Dict[str, List[LabelStat]] = Field(default_factory=dict)
 
     # 新增：指标分数统计（用于RAG等评估场景）
     # 结构：{field_key: {metric_name: {scores, score_average, ...}}}
     metrics_score_stats: Dict[str, Dict[str, Dict[str, Any]]] = Field(default_factory=dict)
     token_usage_stats: Dict[str, Dict[str, Dict[str, Any]]] = Field(default_factory=dict)
+    statistics: Dict[str, Dict[str, Dict[str, int]]] = Field(default_factory=dict)
+    input_args: Dict[str, Any] = Field(default_factory=dict)
+
+    def calculate_score(self) -> float:
+        """Share of applicable records with no issue, as a percentage.
+
+        Not-applicable records are counted in num_good but carry no verdict, so
+        they are left out of both sides of the ratio. With no applicable record
+        the score is 0.0, the same value an empty run reports.
+        """
+        applicable_total = self.total - self.num_not_applicable
+        if applicable_total <= 0:
+            return 0.0
+        applicable_good = self.num_good - self.num_not_applicable
+        return round(applicable_good / applicable_total * 100, 2)
+
+    @staticmethod
+    def expand_label_paths(label: str) -> List[str]:
+        """Expand one label into its dot-delimited parent paths."""
+        parts = label.split('.')
+        return ['.'.join(parts[:index]) for index in range(1, len(parts) + 1)]
+
+    def add_label_sample(self, field_key: str, labels: Iterable[str]):
+        """Count each label path once for one sample and field."""
+        label_paths = {
+            path
+            for label in labels
+            for path in self.expand_label_paths(label)
+        }
+        if not label_paths:
+            return
+        stats_by_label = {
+            stat.label: stat
+            for stat in self.label_stats.setdefault(field_key, [])
+        }
+        for label_path in label_paths:
+            stat = stats_by_label.get(label_path)
+            if stat is None:
+                stat = LabelStat(
+                    label=label_path,
+                    sample_count=0,
+                    sample_ratio=0.0,
+                )
+                self.label_stats[field_key].append(stat)
+                stats_by_label[label_path] = stat
+            stat.sample_count += 1
+
+    def calculate_label_stats_ratios(self):
+        """Refresh label ratios after the summary total is known."""
+        for field_key, stats in self.label_stats.items():
+            for stat in stats:
+                stat.sample_ratio = (
+                    round(stat.sample_count / self.total, 6)
+                    if self.total > 0
+                    else 0.0
+                )
+            self.label_stats[field_key] = sorted(
+                stats,
+                key=lambda stat: stat.label,
+            )
 
     def add_metric_score(self, field_key: str, metric_name: str, score: float):
         """
@@ -69,7 +143,6 @@ class SummaryModel(BaseModel):
                 'calls': 0,
                 'records': 0,
                 'models': {},
-                'providers': {},
                 'sources': {},
             },
         )
@@ -93,14 +166,29 @@ class SummaryModel(BaseModel):
             usage_stats['models'][usage.model] = (
                 usage_stats['models'].get(usage.model, 0) + calls
             )
-        if usage.provider:
-            usage_stats['providers'][usage.provider] = (
-                usage_stats['providers'].get(usage.provider, 0) + calls
-            )
         if usage.source:
             usage_stats['sources'][usage.source] = (
                 usage_stats['sources'].get(usage.source, 0) + calls
             )
+
+    def add_statistics(
+        self,
+        field_key: str,
+        metric_name: str,
+        statistics: Dict[str, int],
+    ):
+        """Add one evaluator's per-sample statistics to the summary."""
+        metric_counts = self.statistics.setdefault(field_key, {}).setdefault(
+            metric_name,
+            {},
+        )
+        for name, count in statistics.items():
+            metric_counts[name] = metric_counts.get(name, 0) + count
+
+    def add_execution_error(self, field_key: str, metric_name: str, count: int = 1):
+        """Count evaluations of one evaluator that failed to run."""
+        metric_counts = self.execution_errors.setdefault(field_key, {})
+        metric_counts[metric_name] = metric_counts.get(metric_name, 0) + count
 
     def calculate_metrics_score_averages(self):
         """
@@ -135,10 +223,14 @@ class SummaryModel(BaseModel):
         """
         if field_key not in self.metrics_score_stats:
             return {}
-        return {
-            metric_name: stats.get('score_average', 0.0)
-            for metric_name, stats in self.metrics_score_stats[field_key].items()
-        }
+        summary = {}
+        for metric_name, stats in self.metrics_score_stats[field_key].items():
+            if not isinstance(stats, dict):
+                # Retrieval evaluations store the final value itself.
+                summary[metric_name] = stats
+            elif 'score_average' in stats:
+                summary[metric_name] = stats['score_average']
+        return summary
 
     def get_metrics_score_overall_average(self, field_key: str) -> float:
         """
@@ -156,12 +248,28 @@ class SummaryModel(BaseModel):
             return 0.0
 
         averages = [
-            stats.get('score_average', 0.0)
+            stats['score_average']
             for stats in self.metrics_score_stats[field_key].values()
+            if isinstance(stats, dict) and 'score_average' in stats
         ]
         return round(sum(averages) / len(averages), 2) if averages else 0.0
 
     def to_dict(self):
+        sorted_type_count = {
+            field_key: dict(sorted(type_counts.items()))
+            for field_key, type_counts in sorted(self.type_count.items())
+        }
+        sorted_type_ratio = {
+            field_key: dict(sorted(type_ratios.items()))
+            for field_key, type_ratios in sorted(self.type_ratio.items())
+        }
+        sorted_label_stats = {
+            field_key: [
+                stat.model_dump()
+                for stat in sorted(stats, key=lambda item: item.label)
+            ]
+            for field_key, stats in sorted(self.label_stats.items())
+        }
         result = {
             'task_id': self.task_id,
             'task_name': self.task_name,
@@ -174,22 +282,37 @@ class SummaryModel(BaseModel):
             'num_good': self.num_good,
             'num_bad': self.num_bad,
             'total': self.total,
-            'type_count': self.type_count,
-            'type_ratio': self.type_ratio,
+            'num_not_applicable': self.num_not_applicable,
+            'type_count': sorted_type_count,
+            'type_ratio': sorted_type_ratio,
+            'label_stats': sorted_label_stats,
         }
 
         # 如果有指标分数统计，以层级结构添加到输出中（与 type_ratio 结构一致）
         if self.metrics_score_stats:
-            result['metrics_score'] = {
-                field_key: {
+            result['metrics_score'] = {}
+            for field_key, metrics in self.metrics_score_stats.items():
+                entry = {
                     'stats': metrics,
                     'summary': self.get_metrics_score_summary(field_key),
-                    'overall_average': self.get_metrics_score_overall_average(field_key)
                 }
-                for field_key, metrics in self.metrics_score_stats.items()
-            }
+                # Plain values can be rates and counts, which have no common average.
+                if all(isinstance(stats, dict) for stats in metrics.values()):
+                    entry['overall_average'] = self.get_metrics_score_overall_average(field_key)
+                result['metrics_score'][field_key] = entry
 
         if self.token_usage_stats:
             result['token_usage'] = self.token_usage_stats
+
+        if self.statistics:
+            result['statistics'] = self.statistics
+
+        if self.execution_errors:
+            result['execution_errors'] = {
+                field_key: dict(sorted(metric_counts.items()))
+                for field_key, metric_counts in sorted(self.execution_errors.items())
+            }
+
+        result['input_args'] = self.input_args
 
         return result

@@ -9,7 +9,7 @@ from typing import List
 
 from dingo.io.input import Data, RequiredField
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info, evidence_discipline
 
 
 @Model.llm_register("LLMAgentStepEfficiency")
@@ -24,6 +24,13 @@ class LLMAgentStepEfficiency(BaseLLMAgentEval):
     Output score reflects how efficiently the agent reached its goal,
     penalizing redundant steps, loops, and unnecessary operations.
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentStepEfficiency",
+        "Scores how efficiently the agent executed the task by identifying "
+        "necessary steps, redundant or wasted operations, and repetitive loops "
+        "in the trace.",
+    )
 
     eval_layer = "execution"
     input_data_type = "trace_summary"
@@ -42,7 +49,10 @@ Analyze the agent's execution trace and identify:
 A score of 10 means perfectly efficient execution with no wasted steps.
 A score of 0 means the agent was completely stuck in loops or took entirely unnecessary actions.
 
-Respond in the same language as the input content for the "reason" field.
+""" + evidence_discipline(
+        "A step whose call returned nothing did not establish what it was\n"
+        "  there to establish, whatever the summary says it established."
+    ) + """
 
 Return your evaluation as a JSON object with this exact schema:
 {
@@ -59,9 +69,7 @@ Do not include any text outside the JSON object."""
     @classmethod
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for step efficiency evaluation."""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Objective

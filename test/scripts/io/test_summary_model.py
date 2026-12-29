@@ -11,12 +11,127 @@
 
 import pytest
 
+from dingo.config import InputArgs
 from dingo.io.output.eval_detail import TokenUsage
 from dingo.io.output.summary_model import SummaryModel
 
 
 class TestSummaryModel:
     """测试 SummaryModel 的指标分数统计功能"""
+
+    def test_result_save_raw_defaults_to_true(self):
+        assert InputArgs().executor.result_save.raw is True
+
+    def test_label_stats_expand_paths_and_deduplicate_per_sample(self):
+        summary = SummaryModel(total=2)
+
+        summary.add_label_sample(
+            "content",
+            [
+                "Completeness.Table_Header_Corruption",
+                "Completeness.Table_Cell_Corruption",
+                "QUALITY_GOOD",
+            ],
+        )
+        summary.add_label_sample(
+            "content",
+            [
+                "Completeness.Table_Header_Corruption",
+                "QUALITY_BAD_EFFECTIVENESS.RuleColonEnd",
+            ],
+        )
+        summary.calculate_label_stats_ratios()
+
+        stats = {
+            item.label: item
+            for item in summary.label_stats["content"]
+        }
+        assert stats["Completeness"].sample_count == 2
+        assert stats["Completeness"].sample_ratio == 1.0
+        assert stats["Completeness.Table_Header_Corruption"].sample_count == 2
+        assert stats["Completeness.Table_Cell_Corruption"].sample_count == 1
+        assert stats["QUALITY_GOOD"].sample_count == 1
+        assert stats["QUALITY_BAD_EFFECTIVENESS"].sample_count == 1
+        assert (
+            stats["QUALITY_BAD_EFFECTIVENESS.RuleColonEnd"].sample_count
+            == 1
+        )
+        assert "Effectiveness" not in stats
+
+        serialized = summary.to_dict()["label_stats"]["content"]
+        assert [item["label"] for item in serialized] == sorted(stats)
+
+    def test_input_args_are_serialized(self):
+        input_args = InputArgs(**{
+            "input_path": "data.jsonl",
+            "evaluator": [{
+                "fields": {"content": "content"},
+                "evals": [{
+                    "name": "LLMTextQualityV7",
+                    "config": {
+                        "model": "test-model",
+                        "key": "secret-key",
+                        "api_url": "https://example.com/v1",
+                    },
+                }],
+            }],
+        })
+
+        summary = SummaryModel(input_args=input_args.to_dict())
+
+        serialized = summary.to_dict()["input_args"]
+        assert serialized["input_path"] == "data.jsonl"
+        assert serialized["evaluator"][0]["evals"][0]["config"]["model"] == "test-model"
+        assert "key" not in serialized["evaluator"][0]["evals"][0]["config"]
+
+    def test_input_args_to_dict_recursively_excludes_fields(self):
+        input_args = InputArgs(**{
+            "dataset": {
+                "s3_config": {
+                    "s3_ak": "access-key",
+                    "s3_sk": "secret-key",
+                    "s3_endpoint_url": "https://s3.amazonaws.com",
+                    "s3_addressing_style": "path",
+                },
+                "sql_config": {
+                    "username": "test-user",
+                    "password": "secret-password",
+                },
+            },
+            "executor": {
+                "retrieval": {
+                    "api_token": "secret-token",
+                },
+            },
+            "evaluator": [{
+                "fields": {"content": "content"},
+                "evals": [{
+                    "name": "LLMTextQualityV7",
+                    "config": {
+                        "model": "test-model",
+                        "key": "secret-key",
+                        "tool_config": {
+                            "API_KEY": "secret-tool-key",
+                        },
+                        "new_config_field": "not-approved-yet",
+                    },
+                }],
+            }],
+        })
+
+        serialized = input_args.to_dict()
+        config = serialized["evaluator"][0]["evals"][0]["config"]
+
+        assert "s3_ak" not in serialized["dataset"]["s3_config"]
+        assert "s3_sk" not in serialized["dataset"]["s3_config"]
+        assert serialized["dataset"]["s3_config"]["s3_addressing_style"] == "path"
+        assert "password" not in serialized["dataset"]["sql_config"]
+        assert serialized["dataset"]["sql_config"]["username"] == "test-user"
+        assert "api_token" not in serialized["executor"]["retrieval"]
+        assert "key" not in config
+        assert "tool_config" not in config
+        assert "new_config_field" not in config
+        assert config["model"] == "test-model"
 
     def test_add_metric_score_single(self):
         """测试添加单个指标的多个分数"""
@@ -200,6 +315,26 @@ class TestSummaryModel:
         assert result["metrics_score"]["field1"]["summary"]["Metric1"] == 8.5
         assert result["metrics_score"]["field1"]["overall_average"] == 8.5
 
+    def test_to_dict_with_plain_values(self):
+        """Retrieval evaluations store final values, not score statistics."""
+        summary = SummaryModel()
+        summary.add_metric_score("field1", "Metric1", 8.0)
+        summary.add_metric_score("field1", "Metric2", 5.0)
+        summary.calculate_metrics_score_averages()
+        summary.metrics_score_stats["retrieval"] = {
+            "ndcg_at_10": 0.61, "errors": 3, "groups": {"a": {"ndcg_at_10": 0.5}},
+        }
+
+        scores = summary.to_dict()["metrics_score"]
+
+        assert scores["retrieval"] == {
+            "stats": {"ndcg_at_10": 0.61, "errors": 3, "groups": {"a": {"ndcg_at_10": 0.5}}},
+            "summary": {"ndcg_at_10": 0.61, "errors": 3},
+        }
+        assert scores["field1"]["summary"] == {"Metric1": 8.0, "Metric2": 5.0}
+        assert scores["field1"]["overall_average"] == 6.5
+        assert summary.get_metrics_score_overall_average("retrieval") == 0.0
+
     def test_to_dict_without_scores(self):
         """测试 to_dict() 在没有分数时的输出"""
         summary = SummaryModel(
@@ -221,6 +356,41 @@ class TestSummaryModel:
 
         # 验证没有分数统计字段
         assert "metrics_score" not in result
+
+    def test_to_dict_sorts_type_mappings_by_key(self):
+        summary = SummaryModel(
+            type_count={
+                "response": {"Similarity.Duplication": 2},
+                "content": {
+                    "Security.Prohibition": 1,
+                    "Completeness.Formula_Missing": 3,
+                    "Effectiveness.Words_Stuck": 2,
+                },
+            },
+            type_ratio={
+                "response": {"Similarity.Duplication": 0.2},
+                "content": {
+                    "Security.Prohibition": 0.1,
+                    "Completeness.Formula_Missing": 0.3,
+                    "Effectiveness.Words_Stuck": 0.2,
+                },
+            },
+        )
+
+        result = summary.to_dict()
+
+        assert list(result["type_count"]) == ["content", "response"]
+        assert list(result["type_count"]["content"]) == [
+            "Completeness.Formula_Missing",
+            "Effectiveness.Words_Stuck",
+            "Security.Prohibition",
+        ]
+        assert list(result["type_ratio"]) == ["content", "response"]
+        assert list(result["type_ratio"]["content"]) == [
+            "Completeness.Formula_Missing",
+            "Effectiveness.Words_Stuck",
+            "Security.Prohibition",
+        ]
 
     def test_add_token_usage_and_to_dict(self):
         """测试 LLM token 使用量统计输出"""
@@ -262,8 +432,31 @@ class TestSummaryModel:
         assert stats["calls"] == 2
         assert stats["records"] == 2
         assert stats["models"] == {"gpt-test": 2}
-        assert stats["providers"] == {"openai": 2}
+        assert "providers" not in stats
         assert stats["sources"] == {"provider": 2}
+
+    def test_add_statistics_and_to_dict(self):
+        summary = SummaryModel(task_name="test_task")
+
+        summary.add_statistics(
+            "content",
+            "ExampleMetric",
+            {"formula_count": 2, "code_count": 1},
+        )
+        summary.add_statistics(
+            "content",
+            "ExampleMetric",
+            {"formula_count": 3, "code_count": 4},
+        )
+
+        assert summary.to_dict()["statistics"] == {
+            "content": {
+                "ExampleMetric": {
+                    "formula_count": 5,
+                    "code_count": 5,
+                }
+            }
+        }
 
     def test_multiple_metrics_different_score_counts(self):
         """测试不同指标有不同数量的分数"""

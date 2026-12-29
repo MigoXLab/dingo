@@ -40,15 +40,23 @@ dingo/
 │   │   └── output/          ← ResultInfo, EvalDetail, SummaryModel, BenchmarkReport
 │   │       └── benchmark_report.py ← Multi-system/dataset comparison & aggregation
 │   ├── data/
-│   │   ├── datasource/      ← LocalDataSource, SQLDataSource, S3DataSource, HFDataSource
-│   │   ├── dataset/         ← Dataset implementations per source
+│   │   ├── datasource/      ← LocalDataSource, SQLDataSource, S3DataSource, repository_code_local/s3, HFDataSource
+│   │   ├── dataset/         ← Dataset implementations per source, including repository_code_local/s3
 │   │   ├── searcher.py      ← Searcher protocol + SearchResult + registry (mock, ES)
 │   │   └── converter/       ← Format converters (JSON, JSONL, CSV, Parquet, MinerU, etc.)
+│   │       └── ms_swift.py  ← ms-swift evaluator-field preparation
+│   │       └── repository_code_jsonl.py ← code JSONL parsing and cross-record duplicates
 │   ├── model/
 │   │   ├── model.py         ← Model registry (rule_register, llm_register)
 │   │   ├── rule/            ← Rule-based evaluators (80+ built-in)
 │   │   │   ├── base.py      ← BaseRule
+│   │   │   ├── scibase/      ← Scientific metadata field validators
+│   │   │   │   ├── base_field_validation.py ← Shared field validation execution and normalization
+│   │   │   │   └── base_check_paper.py ← Shared Paper and Quanliang metadata checks
 │   │   │   ├── rule_common.py ← Common rules (text quality, format, PII, etc.)
+│   │   │   ├── repository_code_quality/ ← code_validator rule adapter and imported rule snapshot
+│   │   │   ├── agent_trace/
+│   │   │   │   └── rule_ms_swift.py ← ms-swift standardized-delivery validation
 │   │   │   ├── guobiao/
 │   │   │   │   └── rule_tc609_quality.py ← TC609 quality metrics and placeholders
 │   │   │   ├── rule_search_ranking.py ← IR ranking metrics (NDCG, MRR, Recall, Precision, MAP, HitRate)
@@ -56,6 +64,8 @@ dingo/
 │   │   └── llm/             ← LLM-based evaluators
 │   │       ├── base_openai.py ← BaseOpenAI (base class for all LLM evaluators)
 │   │       ├── text_quality/  ← Text quality evaluators (V4, V5)
+│   │       ├── code_quality/  ← Shared core, separate classification/quality evaluators, prompts and pipeline
+│   │       ├── repository_code_quality/ ← repository code rule and LLM pipeline
 │   │       ├── rag/          ← RAG metrics (Faithfulness, Precision, Recall, etc.)
 │   │       ├── llm_search_result_relevance.py ← Search result relevance (Exa-style pointwise)
 │   │       ├── hhh/          ← 3H evaluators (Honest, Helpful, Harmless)
@@ -70,7 +80,9 @@ dingo/
 │   │   ├── spark.py         ← SparkExecutor (distributed)
 │   │   └── retrieval.py     ← RetrievalExecutor (MTEB retrieval benchmarks)
 │   ├── retrieval/            ← Retrieval evaluation module
+│   │   ├── sciverse_quality.py ← Agentic source verification and authority metadata enrichment
 │   │   ├── search_client.py ← SearchClient ABC + registry + PaperResult/SearchResponse
+│   │   ├── tasks/           ← Bundled retrieval datasets (JSON)
 │   │   ├── backends/
 │   │   │   └── agentic.py   ← AgenticSearchClient (local + public mode)
 │   │   ├── mteb_adapter.py  ← SearchClientModel (MTEB SearchProtocol adapter)
@@ -84,6 +96,13 @@ dingo/
 │   ├── env/                 ← Test environment configs
 │   └── scripts/             ← Test scripts (pytest)
 └── docs/                    ← Documentation
+    ├── config.md            ← InputArgs and nested configuration reference
+    ├── dataset/             ← Datasource and dataset-format guides
+    │   ├── s3.md            ← S3/Ceph/MinIO configuration and usage
+    │   ├── repository_code_local.md ← repository_local source guide
+    │   └── repository_code_s3.md    ← repository_s3 source guide
+    ├── repository_code_quality/ ← Repository code QC guides (main/V2/comparison/environment)
+    └── tc609/               ← TC609-specific rule and LLM documentation
 ```
 
 ## Core Concepts
@@ -157,14 +176,42 @@ input_data = {
 |--------|-------------------|-------------|
 | JSON | `json` | Top-level array, each element is one sample |
 | JSONL | `jsonl` | One JSON object per line |
+| ms-swift | `ms_swift` | Agent trajectory JSONL; preserves raw fields and prepares selected evaluator fields |
 | CSV | `csv` | Comma-separated values with header |
 | Parquet | `parquet` | Apache Parquet columnar format |
 | Plain text | `plaintext` | One line per sample, mapped to `content` |
 | List JSON | `listjson` | Top-level `{key: [...]}` structure |
 | MinerU V1 | `mineru` | MinerU `content_list.json` (flat block array) |
 | MinerU V2 | `mineru_v2` | MinerU `content_list_v2.json` (pages × blocks) |
+| Repository Code JSONL | `repository_code_jsonl` | JSONL parsing plus streaming cross-record duplicate annotation carried as an extra field |
 
 MinerU formats automatically flatten blocks into `Data` objects, preserving all original fields (type, bbox, page_idx, etc.) via Pydantic `extra="allow"`. Use `dataset.mineru_config.include_types` to filter by block type.
+
+The `ms_swift` converter lives in `dingo/data/converter/ms_swift.py`. Full
+standardized-delivery validation belongs to `RuleMsSwiftSchema` in
+`dingo/model/rule/agent_trace/rule_ms_swift.py`; converter preparation is independent of schema validation. It prepares
+independent `<EvaluatorName>_<field>` fields for all 9 deterministic Agent rules
+and 8 Agent LLM metrics, only when selected in `evaluator[].evals`.
+Each deterministic rule owns its parsing and field assembly in its `prepare_*`
+function; LLM metrics continue sharing `_messages_content()`. `LLMAgentQueryDifficulty`
+is a labeling metric: `hard` / `not_hard` / `undeterminable` never raise an issue,
+and the full labeling output is kept in `reason[1]`.
+Map these fields in a separate evaluator block for each metric. Initial LLM
+inputs contain only message `role`/`content`, with empty prompts; Plan Adherence
+also receives an empty context. Tool results are paired by call ID; execution
+status and duration extensions are copied only when explicitly present.
+Loop detection additionally pairs call IDs with actual tool results, preserving
+the recognized execution prefix verbatim in `result_headers` and the Output body
+in `result`. Its pure-rule comparison uses exact tool/arguments plus fixed
+character 5-gram result similarity (configurable `threshold`, `min_repeats`),
+including single-call patterns; missing results compare as empty strings. It does
+not judge whether repetition is useful. Traces shorter than `min_repeats` are N/A.
+See `docs/agent_trace/ms_swift.md` and `examples/agent/loop_detection.py` for mappings
+and limitations.
+Each converted record privately tracks the fields actually generated by its
+selected preparers. Local result output removes these fields from a copy via
+`ResultInfo.without_derived_fields()`, preserving both existing output formats
+and conflict backups. No manually maintained cleanup list is needed.
 
 ### Execution Modes
 
@@ -181,6 +228,7 @@ pip install dingo-python                # Core (includes all datasource support)
 pip install "dingo-python[hhem]"        # + HHEM hallucination detection (transformers + torch)
 pip install "dingo-python[agent]"       # + Agent-based evaluation (langchain)
 pip install "dingo-python[retrieval]"   # + Retrieval benchmark evaluation (mteb, tqdm)
+pip install "dingo-python[repository]"  # + Tree-sitter repository truncation detection
 pip install "dingo-python[all]"         # + Everything
 ```
 
@@ -246,6 +294,13 @@ dingo eval-retrieval --backend agentic --tasks SciFact \
   --api-url https://api.sciverse.space --api-token <token> --limit 100
 dingo eval-retrieval --tasks SciFact LitSearch --max-queries 50 --max-workers 4 \
   --api-url http://localhost:8080
+dingo eval-retrieval --backend agentic --tasks cjk_evalset_v1 \
+  --api-url https://api.sciverse.space --api-token <token> --limit 100
+
+# Compare saved judge decisions with human labels (JSON report on stdout)
+dingo calibrate-judge --input panel.jsonl
+dingo calibrate-judge --input path/to/run/all_results.jsonl --human-field human --case-id-field case_id
+dingo calibrate-judge --input new.jsonl --baseline old.jsonl  # what the new judge fixed and broke
 
 # List available evaluators, groups
 dingo info                                # Show all (rules, LLM, groups)
@@ -299,6 +354,24 @@ Framework: FastMCP
 | `DEFAULT_OUTPUT_DIR` | Default output directory |
 | `LOG_LEVEL` | Logging level (default: info) |
 
+## Documentation Impact
+
+Treat user-facing configuration and datasource documentation as part of the same change as the implementation:
+
+1. If `InputArgs`, `DatasetArgs`, or any nested configuration model changes, update `docs/config.md` in the same task. Document field names, types, defaults, required conditions, accepted values, and security-sensitive serialization behavior.
+2. If a datasource's URI syntax, authentication, supported formats, loading behavior, or limitations change, update the corresponding `docs/dataset/<source>.md` guide and runnable example under `examples/dataset/`.
+3. If a converter or `dataset.format` is added, removed, or changes behavior, update the supported-format table in `docs/config.md` and any specialized dataset guide.
+4. Do not copy real credentials, tokens, internal cookies, or passwords into documentation or examples. Examples must read secrets from environment variables or use obvious placeholders.
+5. Internal refactoring that does not change a documented contract does not require artificial documentation edits; state that documentation is not affected in the final report.
+
+Before completing a configuration or datasource change, report these checks:
+
+| Area | Result | Reason |
+|------|--------|--------|
+| `docs/config.md` | Updated / Not affected | Explain the changed configuration contract or why none changed |
+| `docs/dataset` | Updated / Not affected | Explain the datasource/format behavior change or why none changed |
+| `examples/dataset` | Updated / Not affected | Explain whether runnable usage changed |
+
 ## Config Maintenance Rules
 
 When these events occur, update the corresponding files:
@@ -306,7 +379,10 @@ When these events occur, update the corresponding files:
 | Event | Update |
 |-------|--------|
 | New evaluator added | Ensure registration decorator is correct; update `docs/metrics.md` |
+| TC609 documentation added or changed | Keep TC609-specific Markdown in `docs/tc609/`; keep the shared `docs/metrics.md` in place |
 | New datasource added | Update `requirements/runtime.txt`, `setup.py` extras if heavy, README install section |
+| Public dataset or datasource configuration changed | Update `docs/config.md`, the relevant `docs/dataset/<source>.md`, examples, and tests in the same task |
+| Dataset format added, removed, or changed | Update the format table in `docs/config.md` and the relevant specialized guide/example |
 | New dependency added | Decide: `runtime.txt` (core) vs `setup.py` extras (heavy/optional); use lazy import for optional |
 | New MCP tool added | Update MCP Tools table in this file |
 | New CLI subcommand added | Update CLI Reference section in this file |

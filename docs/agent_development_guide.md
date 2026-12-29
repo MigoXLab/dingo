@@ -729,11 +729,8 @@ class MyAgent(BaseAgent):
 
         except Exception as e:
             log.error(f"{cls.__name__} failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True  # Error condition
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-            result.reason = [f"Agent workflow failed: {str(e)}"]
-            return result
+            # Not a quality issue: saved as not applicable, with a REVIEW_EXECUTION_ERROR label
+            return cls._execution_error(type(e).__name__, [f"Agent workflow failed: {str(e)}"])
 
     @classmethod
     def _execute_workflow(cls, input_data: Data) -> EvalDetail:
@@ -1224,11 +1221,7 @@ Always include SOURCES with specific URLs when you perform web searches."""
     @classmethod
     def _create_error_result(cls, error_message: str) -> EvalDetail:
         """Create error result."""
-        result = EvalDetail(metric=cls.__name__)
-        result.status = True
-        result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-        result.reason = [f"Agent evaluation failed: {error_message}"]
-        return result
+        return cls._execution_error("AGENT_ERROR", [f"Agent evaluation failed: {error_message}"])
 
     @classmethod
     def plan_execution(cls, input_data: Data) -> List[Dict[str, Any]]:
@@ -1241,7 +1234,7 @@ Always include SOURCES with specific URLs when you perform web searches."""
 1. **Structured Output Format**: Explicitly defines expected format in system prompt
 2. **Regex Parsing**: Reliable primary parsing method
 3. **Fallback Layers**: Keyword detection as safety net
-4. **Error Handling**: Returns error status rather than crashing
+4. **Error Handling**: Returns an execution error (not applicable) rather than crashing
 5. **Context Awareness**: Adapts behavior based on available data
 
 #### Configuration Example

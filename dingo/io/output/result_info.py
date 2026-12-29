@@ -3,7 +3,7 @@ import json
 from collections.abc import Mapping
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
 from pydantic import BaseModel, Field
 
@@ -19,12 +19,62 @@ class ResultInfo(BaseModel):
         default_factory=dict,
         exclude=True,
     )
+    statistics_details: Dict[str, List[EvalDetail]] = Field(
+        default_factory=dict,
+        exclude=True,
+    )
+    derived_fields: Set[str] = Field(default_factory=set, exclude=True)
+    # How many evaluations of this record were applicable / not applicable.
+    # Counted before result_save filters eval_details, so the summary can tell
+    # a record no evaluator could judge apart from one that passed.
+    applicable_count: int = Field(default=0, exclude=True)
+    not_applicable_count: int = Field(default=0, exclude=True)
+    # Failed evaluations as {field_key: [metric, ...]}, also taken before the filter.
+    execution_errors: Dict[str, List[str]] = Field(default_factory=dict, exclude=True)
+
+    def count_applicability(self, eval_details: List[EvalDetail]) -> None:
+        for eval_detail in eval_details:
+            if eval_detail.applicable:
+                self.applicable_count += 1
+            else:
+                self.not_applicable_count += 1
+
+    def add_execution_errors(self, field_key: str, eval_details: List[EvalDetail]) -> None:
+        metrics = [
+            eval_detail.metric for eval_detail in eval_details
+            if eval_detail.not_applicable_kind == "execution_error"
+        ]
+        if metrics:
+            self.execution_errors.setdefault(field_key, []).extend(metrics)
+
+    def merge_execution_errors(self, other: "ResultInfo") -> None:
+        for field_key, metrics in other.execution_errors.items():
+            self.execution_errors.setdefault(field_key, []).extend(metrics)
+
+    @property
+    def not_applicable(self) -> bool:
+        """True when no evaluation found an issue and none was applicable."""
+        return (
+            not self.eval_status
+            and self.applicable_count == 0
+            and self.not_applicable_count > 0
+        )
+
+    def without_derived_fields(self) -> "ResultInfo":
+        """Return an output copy without converter-generated top-level raw fields."""
+        cleaned_raw_data = {
+            key: value for key, value in self.raw_data.items()
+            if key not in self.derived_fields
+        }
+        return self.model_copy(update={"raw_data": cleaned_raw_data})
 
     @staticmethod
     def _eval_detail_to_dict(model_res: EvalDetail) -> Dict[str, Any]:
         detail = model_res.model_dump()
         if detail.get('usage') is None:
             detail.pop('usage', None)
+        if detail.get('statistics') is None:
+            detail.pop('statistics', None)
         return detail
 
     @staticmethod
@@ -56,11 +106,12 @@ class ResultInfo(BaseModel):
         ):
             return value
         try:
-            parsed = json.loads(text)
+            parsed = json.loads(text, strict=False)
         except json.JSONDecodeError:
             try:
                 parsed = ast.literal_eval(text)
-            except (ValueError, SyntaxError):
+            except (ValueError, SyntaxError, TypeError):
+                # TypeError: set-of-set literals like "{{'a'},{'b'}}" fail at set construction
                 return value
         if isinstance(parsed, (dict, list, tuple, set)):
             return cls._normalize_value(parsed)

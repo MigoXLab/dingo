@@ -661,6 +661,12 @@ result = executor.execute()
 
 **Best For**: Production pipelines, distributed processing, datasets > 1M rows
 
+
+### Review saved judge decisions
+
+Use `dingo calibrate-judge --input panel.jsonl` to compare saved decisions with independently reviewed human labels. The report shows agreement, directional errors, and coverage by criterion without calling a model. Add `--human-field <field>` to read the `all_results.jsonl` that Dingo writes with `result_save.merge: true`. See the [judge calibration guide](docs/judge_calibration.md) for the input format and denominators.
+
+
 ### Retrieval Benchmark Executor
 
 Evaluate search APIs against MTEB standard retrieval benchmarks (SciFact, SCIDOCS, etc.) with metrics like NDCG, Recall, and MRR.
@@ -727,7 +733,7 @@ After evaluation, Dingo generates:
 2. **Detailed Reports**: Specific issues for each rule violation
 
 Report Description:
-1. **score**: `num_good` / `total`
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`). `num_not_applicable` counts records where no evaluation applied, for example because the LLM judge call failed. They stay in `num_good` and `total` but are left out of the score, which is 0 when no record applied. `execution_errors` counts failed evaluations per field and evaluator, for example `{"content": {"LLMInstructionClarity": 2}}`. It also covers records that another evaluator judged, which `num_not_applicable` leaves out, and does not depend on `result_save`. The key is missing when nothing failed.
 2. **type_ratio**: The count of type / total, such as: `QUALITY_BAD_COMPLETENESS` / `total`
 
 Example summary:
@@ -743,6 +749,7 @@ Example summary:
     "num_good": 1,
     "num_bad": 1,
     "total": 2,
+    "num_not_applicable": 0,
     "type_ratio": {
         "content": {
             "QUALITY_BAD_COMPLETENESS.RuleColonEnd": 0.5,

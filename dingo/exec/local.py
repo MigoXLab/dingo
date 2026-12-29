@@ -5,6 +5,7 @@ import json
 import os
 import time
 import uuid
+from contextlib import closing
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Dict, Generator, List, Optional
@@ -30,48 +31,60 @@ class LocalExecutor(ExecProto):
         self._full_field_written_count: int = 0
         self._file_written_count: Dict[str, int] = {}
 
-    def load_data(self) -> Generator[Data, None, None]:
-        """
-        Reads data from given path.
-
-        **Run in executor.**
-
-        Returns:
-            Generator[Data]
-        """
+    def load_data(self, *, output_path: Optional[str] = None) -> Generator[Data, None, None]:
+        """Read the dataset using the task output directory when supplied."""
         datasource_cls = datasource_map[self.input_args.dataset.source]
         dataset_cls = dataset_map[self.input_args.dataset.source]
 
         datasource: DataSource = datasource_cls(input_args=self.input_args)
         dataset: Dataset = dataset_cls(source=datasource)
-        return dataset.get_data()
+        run_output_path = self.input_args.output_path if output_path is None else output_path
+        return dataset.get_data_for_run(run_output_path)
 
     def execute(self) -> SummaryModel:
         log.setLevel(self.input_args.log_level)
         create_time = time.strftime("%Y%m%d_%H%M%S", time.localtime())
         input_path = self.input_args.input_path
-        output_path = os.path.join(
-            self.input_args.output_path, create_time + "_" + str(uuid.uuid1())[:8]
-        )
+        configured_fields = getattr(self.input_args, "model_fields_set", None)
+        if configured_fields is None:
+            configured_fields = getattr(self.input_args, "__fields_set__", set())
+
+        if "output_path" in configured_fields:
+            output_path = self.input_args.output_path
+        else:
+            output_path = os.path.join(
+                self.input_args.output_path, create_time + "_" + str(uuid.uuid1())[:8]
+            )
+
         if self.input_args.executor.result_save.bad:
-            if not os.path.exists(output_path):
+            if os.path.exists(output_path):
+                if not os.path.isdir(output_path):
+                    raise ValueError(f"output_path is not a directory: {output_path}")
+                with os.scandir(output_path) as entries:
+                    if next(entries, None) is not None:
+                        raise ValueError(f"output_path is not empty: {output_path}")
+            else:
                 os.makedirs(output_path)
 
         self.summary = SummaryModel(
-            task_id=str(uuid.uuid1()),
+            task_id=self.input_args.task_id or str(uuid.uuid1()),
             task_name=self.input_args.task_name,
             input_path=input_path,
             output_path=output_path if self.input_args.executor.result_save.bad else "",
             create_time=create_time,
+            input_args=self.input_args.to_dict(),
         )
 
+        with closing(self.load_data(output_path=output_path)) as data_iter:
+            return self._evaluate(data_iter)
+
+    def _evaluate(self, data_iter: Generator[Data, None, None]) -> SummaryModel:
         # Evaluate data
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=self.input_args.executor.max_workers
         ) as thread_executor, concurrent.futures.ProcessPoolExecutor(
             max_workers=self.input_args.executor.max_workers
         ) as process_executor:
-            data_iter = self.load_data()
             data_iter = itertools.islice(
                 data_iter,
                 self.input_args.executor.start_index,
@@ -89,7 +102,11 @@ class LocalExecutor(ExecProto):
                 futures_results = []
                 for data in batch:
                     dingo_id += 1
-                    r_i = ResultInfo(dingo_id = str(dingo_id), raw_data = data.to_dict())
+                    r_i = ResultInfo(
+                        dingo_id=str(dingo_id),
+                        raw_data=data.to_dict(),
+                        derived_fields=data._derived_fields,
+                    )
                     futures_results.append(r_i)
 
                     for e_p in self.input_args.evaluator:
@@ -133,6 +150,7 @@ class LocalExecutor(ExecProto):
                         for label in label_set:
                             self.summary.type_count[field_key].setdefault(label, 0)
                             self.summary.type_count[field_key][label] += 1
+                        self.summary.add_label_sample(field_key, label_set)
 
                     for field_key, eval_detail_list in result_info.token_usage_details.items():
                         for eval_detail in eval_detail_list:
@@ -141,16 +159,29 @@ class LocalExecutor(ExecProto):
                                     field_key, eval_detail.metric, eval_detail.usage
                                 )
 
+                    for field_key, eval_detail_list in result_info.statistics_details.items():
+                        for eval_detail in eval_detail_list:
+                            if eval_detail.statistics is not None and eval_detail.metric:
+                                self.summary.add_statistics(
+                                    field_key,
+                                    eval_detail.metric,
+                                    eval_detail.statistics,
+                                )
+
+                    for field_key, metrics in result_info.execution_errors.items():
+                        for metric in metrics:
+                            self.summary.add_execution_error(field_key, metric)
+
                     if result_info.eval_status:
                         self.summary.num_bad += 1
                     else:
                         self.summary.num_good += 1
+                        if result_info.not_applicable:
+                            self.summary.num_not_applicable += 1
                     self.summary.total += 1
                     # Keep score updated during execution so get_summary()
                     # remains meaningful even if the task stops early.
-                    self.summary.score = round(
-                        self.summary.num_good / self.summary.total * 100, 2
-                    )
+                    self.summary.score = self.summary.calculate_score()
 
                     self.write_single_data(
                         self.summary.output_path, self.input_args, result_info
@@ -191,12 +222,13 @@ class LocalExecutor(ExecProto):
             if eval_type == 'rule':
                 model_cls = Model.rule_name_map.get(e_c_i.name)
                 model = model_cls()  # 实例化类为对象，避免多线程配置覆盖
-                Model.set_config_rule(model, e_c_i.config)
-                # Backward compatibility: most rules still use @classmethod eval,
-                # which reads class-level dynamic_config instead of instance-level.
+                # Most rules use @classmethod eval, which reads the class-level
+                # dynamic_config. The registered class is shared, so do not change it.
                 eval_self = getattr(model.eval, "__self__", None)
                 if eval_self is model_cls:
-                    Model.set_config_rule(model_cls, e_c_i.config)
+                    model = Model.get_configured_rule(model_cls, e_c_i.config)
+                else:
+                    Model.set_config_rule(model, e_c_i.config)
             elif eval_type == 'llm':
                 model_cls = Model.llm_name_map.get(e_c_i.name)
                 model = model_cls()
@@ -215,11 +247,21 @@ class LocalExecutor(ExecProto):
             if tmp.status:
                 result_info.eval_status = True
 
+        result_info.count_applicability(eval_detail_list)
+
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
+        result_info.add_execution_errors(join_fields, eval_detail_list)
         usage_detail_list = [mr for mr in eval_detail_list if mr.usage is not None]
         if usage_detail_list:
             result_info.token_usage_details = {join_fields: usage_detail_list}
+        statistics_detail_list = [
+            mr for mr in eval_detail_list if mr.statistics is not None
+        ]
+        if statistics_detail_list:
+            result_info.statistics_details = {
+                join_fields: statistics_detail_list
+            }
 
         # 根据配置决定保存哪些结果
         if self.input_args.executor.result_save.all_labels or self.input_args.executor.result_save.merge:
@@ -243,6 +285,9 @@ class LocalExecutor(ExecProto):
 
         if existing_item:
             existing_item.eval_status = existing_item.eval_status or new_item.eval_status
+            existing_item.applicable_count += new_item.applicable_count
+            existing_item.not_applicable_count += new_item.not_applicable_count
+            existing_item.merge_execution_errors(new_item)
 
             # 合并 eval_details 字典（第一层是字段名，第二层是List[EvalDetail]）
             for key, value in new_item.eval_details.items():
@@ -258,6 +303,12 @@ class LocalExecutor(ExecProto):
                     existing_item.token_usage_details[key].extend(value)
                 else:
                     existing_item.token_usage_details[key] = value
+
+            for key, value in new_item.statistics_details.items():
+                if key in existing_item.statistics_details:
+                    existing_item.statistics_details[key].extend(value)
+                else:
+                    existing_item.statistics_details[key] = value
         else:
             existing_list.append(new_item)
 
@@ -268,10 +319,12 @@ class LocalExecutor(ExecProto):
     ) -> SummaryModel:
         new_summary = copy.deepcopy(summary)
         if new_summary.total == 0:
+            new_summary.calculate_label_stats_ratios()
             return new_summary
-        new_summary.score = round(new_summary.num_good / new_summary.total * 100, 2)
+        new_summary.score = new_summary.calculate_score()
         if refresh_type_ratio:
             new_summary = self.refresh_type_ratio(new_summary)
+        new_summary.calculate_label_stats_ratios()
 
         # 计算指标分数的平均值、最小值、最大值、标准差等
         new_summary.calculate_metrics_score_averages()
@@ -393,6 +446,8 @@ class LocalExecutor(ExecProto):
 
     def _build_output_json(self, input_args: InputArgs, result_info: ResultInfo) -> str:
         field_list = self._resolve_field_list(input_args)
+        if input_args.dataset.format == "ms_swift":
+            result_info = result_info.without_derived_fields()
         if input_args.executor.result_save.raw:
             output_data = result_info.to_raw_dict(field_list=field_list)
         else:
@@ -413,6 +468,7 @@ class LocalExecutor(ExecProto):
 
     def get_summary(self):
         self.summary = self.refresh_type_ratio(self.summary)
+        self.summary.calculate_label_stats_ratios()
         return self.summary
 
     def get_info_list(self, high_quality: bool) -> list:

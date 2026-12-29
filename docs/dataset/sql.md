@@ -7,6 +7,7 @@
 ## 特性
 
 - ✅ **流式读取**: 使用 SQLAlchemy 的 `stream_results=True` 特性，服务器端游标自动分页
+- ✅ **先下载再质检**：本地执行器可先将完整查询结果下载为 JSONL，释放查询连接后再质检
 - ✅ **多数据库支持**: 支持 PostgreSQL, MySQL, SQLite 等主流数据库
 - ✅ **内存友好**: 逐行处理数据，适合处理大规模数据集
 - ✅ **灵活查询**: 支持任意 SQL 查询语句（SELECT、JOIN、WHERE 等）
@@ -171,6 +172,8 @@ for data in dataset.get_data():
 | `database` | str | 是 | 数据库名称或文件路径（SQLite） |
 | `connect_args` | str | 否 | 连接参数，如 `?charset=utf8mb4`、`?sslmode=require` 等 |
 | `engine_args` | str | 否 | SQLAlchemy 引擎参数，格式同 `connect_args`，如 `pool_recycle=3600&pool_pre_ping=true` |
+| `export_jsonl` | bool | 否 | 默认 `false`。设为 `true` 时，本地执行器先下载完整查询结果，再从本地 JSONL 质检 |
+| `delete_jsonl` | bool | 否 | 默认 `false`。设为 `true` 时必须同时设置 `export_jsonl=true`，否则配置校验失败。开启后，质检正常结束或抛出异常时均删除本次下载的 JSONL |
 
 *注：对于 SQLite，`username` 和 `host` 不是必填项；对于其他数据库，这些是必填项。
 
@@ -184,7 +187,73 @@ for data in dataset.get_data():
 
 ## 高级用法
 
-### 1. 复杂 SQL 查询
+### 1. 先下载数据库数据再质检
+
+#### 启用导出
+
+使用本地执行器时，可以在 `dataset.sql_config` 中配置 `export_jsonl` 和 `delete_jsonl`。例如，用以下数据集配置评估 SQLite 查询结果，并在任务收尾时删除下载的文件。
+
+```json
+{
+  "input_path": "SELECT id, content FROM test_table ORDER BY id",
+  "output_path": "outputs/sql_eval/",
+  "dataset": {
+    "source": "sql",
+    "format": "jsonl",
+    "sql_config": {
+      "dialect": "sqlite",
+      "database": "test.db",
+      "export_jsonl": true,
+      "delete_jsonl": true
+    }
+  },
+  "evaluator": [{"evals": [{"name": "RuleAbnormalChar"}]}]
+}
+```
+
+设置 `export_jsonl=true` 后，下载流程与 `executor.result_save` 的设置无关。本地执行器使用本次任务的输出目录，直接调用 `SqlDataset.get_data()` 时使用 `InputArgs.output_path`。Dingo 在该目录生成 `sql_export.jsonl`，已有同名文件时会报错并保留原文件。
+
+#### SQL 查询结果如何转成 JSONL
+
+1. **读取查询结果。** `SqlDataSource` 逐行读取 SQLAlchemy 返回的结果，每行转换成一个字典。查询结果的列名成为字典的键，`AS` 定义的别名也会直接成为 JSON 字段名。
+2. **逐行写入文件。** `SqlDataset` 将每个字典序列化为一个 JSON 对象，按查询返回顺序写入 UTF-8 编码的 `sql_export.jsonl`，每个对象占一行。文本字段里的换行会编码为 `\n`，所以一条记录依然只占文件中的一行。导出时无需把整份结果集载入内存。
+3. **读取文件并质检。** 下载完整并释放数据库连接后，Dingo 逐行解析 JSONL，再将每条记录交给 `dataset.format` 对应的转换器。使用 `format="jsonl"` 时，每个对象会转换成一个用于质检的 `Data` 对象。
+
+例如，下列查询把 `content` 列命名为 `text`，并按 `id` 排序。
+
+```sql
+SELECT id, content AS text FROM test_table ORDER BY id;
+```
+
+如果两行的 `content` 分别是带换行的文本和 SQL `NULL`，生成的文件内容如下。
+
+```jsonl
+{"id": 1, "text": "第一段\n第二段"}
+{"id": 2, "text": null}
+```
+
+##### 字段类型转换
+
+JSON 中的值取决于数据库驱动返回的 Python 类型。
+
+| 数据库驱动返回的值 | JSONL 中的表示 | 示例 |
+|---|---|---|
+| 字符串、整数、有限浮点数、布尔值 | 对应的 JSON 基本类型 | `"样本"`、`12`、`0.5`、`true` |
+| SQL `NULL`（Python `None`） | JSON `null` | `null` |
+| 列表、元组、字典 | JSON 数组或对象 | `["a", "b"]`、`{"score": 1}` |
+| `date`、`datetime`、`time` | ISO 格式字符串 | `"2026-12-07T09:30:00"` |
+| `Decimal` | 保留精度的字符串 | `Decimal("12.3400")` 写为 `"12.3400"` |
+| `bytes`、`bytearray`、`memoryview` | Base64 字符串 | `b"\x80\xff"` 写为 `"gP8="` |
+| `timedelta`、`UUID` | Python 字符串形式 | `"0:05:00"`、`"12345678-1234-5678-1234-567812345678"` |
+
+读取 JSONL 时，以字符串存储的值仍会作为字符串传给转换器。数据库驱动若把 JSON 列返回为字符串，该值也会保留为字符串。如果评估器需要数值、数组或其他特定类型，可以在 SQL 查询中选择合适的字段或显式转换类型。遇到无法序列化的列值，或 `NaN`、正负无穷等非有限浮点数时，导出会报错。
+
+#### 下载范围与文件清理
+
+- SQL 的 `WHERE`、`LIMIT` 等条件决定下载范围。`executor.start_index` 和 `executor.end_index` 作用于下载后的质检数据。
+- 查询或下载失败时，任务报错并清理未完成的文件。下载完成后，无论质检正常结束还是抛出异常，文件是否保留都由 `delete_jsonl` 决定。
+
+### 2. 复杂 SQL 查询
 
 支持任意复杂的 SQL 查询：
 
@@ -205,7 +274,7 @@ sql_query = """
 """
 ```
 
-### 2. 字段映射
+### 3. 字段映射
 
 如果数据库列名与 Dingo 期望的字段名不同，可以在 SQL 中使用别名：
 
@@ -221,7 +290,7 @@ sql_query = """
 ```
 
 
-### 3. 使用连接参数
+### 4. 使用连接参数
 
 对于需要特殊连接参数的场景，可以使用 `connect_args` 配置：
 
@@ -263,7 +332,7 @@ sql_config = DatasetSqlArgs(
 )
 ```
 
-### 4. 使用引擎参数（连接池/探活）
+### 5. 使用引擎参数（连接池/探活）
 
 对于需要控制 SQLAlchemy 引擎行为的场景，可以使用 `engine_args`（字符串格式，支持 `k=v&k2=v2`）：
 
@@ -350,7 +419,7 @@ for row in result:  # 逐行处理，服务器自动分页
 ## 示例代码
 
 完整示例代码见：
-- `examples/dataset/sql_dataset_example.py`
+- `examples/dataset/sql.py`，可运行 `python -m examples.dataset.sql --export-jsonl` 体验 SQLite 下载后质检，附加 `--delete-jsonl` 可在任务收尾时自动删除下载文件。
 - `test/scripts/dataset/test_sql_dataset.py`
 
 ## 故障排查

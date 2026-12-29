@@ -15,6 +15,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.instruction_quality.score import read_score
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -189,10 +190,7 @@ class LLMAISmell(BaseOpenAI):
         except json.JSONDecodeError:
             raise ConvertJsonError(f"Failed to parse AI smell response as JSON: {response[:200]}")
 
-        try:
-            total_score = float(data.get("total_score", 0))
-        except (ValueError, TypeError):
-            total_score = 0.0
+        total_score = read_score(data, "total_score")
         dimensions = data.get("dimensions") or {}
         evidence = data.get("evidence") or {}
         verdict = str(data.get("verdict") or "")

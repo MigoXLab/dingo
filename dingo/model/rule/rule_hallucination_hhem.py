@@ -28,12 +28,13 @@ support probability is aggregated by max.
 """
 
 import json
+import math
 from threading import Lock
 from typing import List
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.io.input import Data, RequiredField
-from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.eval_detail import EvalDetail, QualityLabel
 from dingo.model import Model
 from dingo.model.rule.base import BaseRule
 from dingo.utils import log
@@ -83,6 +84,8 @@ class RuleHallucinationHHEM(BaseRule):
     @classmethod
     def load_model(cls):
         """Load the MiniCheck-Flan-T5-Large model and tokenizer."""
+        # The model does not depend on the config, so configured subclasses share it.
+        shared = RuleHallucinationHHEM
         if cls.model is None:
             with cls._load_lock:
                 if cls.model is not None:
@@ -95,21 +98,24 @@ class RuleHallucinationHHEM(BaseRule):
                     # needed, and it loads on any modern transformers version.
                     try:
                         # Prefer offline / cached load first
-                        cls.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
-                        cls.tokenizer = AutoTokenizer.from_pretrained(
+                        tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id, local_files_only=True,
                         )
                     except Exception:
                         # Fall back to downloading from the Hub
-                        cls.model = AutoModelForSeq2SeqLM.from_pretrained(
+                        model = AutoModelForSeq2SeqLM.from_pretrained(
                             cls._model_repo_id,
                         )
-                        cls.tokenizer = AutoTokenizer.from_pretrained(
+                        tokenizer = AutoTokenizer.from_pretrained(
                             cls._model_repo_id,
                         )
-                    cls.model.eval()
+                    model.eval()
+                    # Publish only after both objects are ready; model is the readiness flag.
+                    shared.tokenizer = tokenizer
+                    shared.model = model
                     log.info("✅ MiniCheck-Flan-T5-Large model loaded successfully")
 
                 except ImportError:
@@ -240,6 +246,9 @@ class RuleHallucinationHHEM(BaseRule):
 
             # Average hallucination score across all contexts
             avg_hallucination_score = sum(hallucination_scores) / len(hallucination_scores)
+            if not math.isfinite(avg_hallucination_score):
+                # NaN is never above the threshold, so it would pass as "no hallucination".
+                raise ValueError(f"MiniCheck returned no usable score: {avg_hallucination_score}")
 
             # Create result
             result = EvalDetail(metric=cls.__name__)
@@ -316,11 +325,11 @@ class RuleHallucinationHHEM(BaseRule):
         except Exception as e:
             # Handle model inference errors
             result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            # result.type = cls.metric_type
-            # result.name = "MINICHECK_ERROR"
-            # result.reason = [f"MiniCheck model inference failed: {str(e)}"]
-            result.label = [f"{cls.metric_type}.MINICHECK_ERROR"]
+            # Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+            result.status = False
+            result.applicable = False
+            result.not_applicable_kind = "execution_error"
+            result.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{e.__class__.__name__}"]
             result.reason = [f"MiniCheck model inference failed: {str(e)}"]
             return result
 

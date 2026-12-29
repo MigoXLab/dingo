@@ -11,6 +11,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.rag.judge_reply import read_verdicts
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -243,6 +244,15 @@ class LLMRAGFaithfulness(BaseOpenAI):
         return messages
 
     @classmethod
+    def _read_fallback_score(cls, response_json: dict, response: str) -> float:
+        """没有陈述时使用判官自己的 score：缺失为 0，不是 0-10 的数字就抛出 ConvertJsonError。"""
+        score = response_json.get("score", 0)
+        # NaN 的任何比较都是 False，因此也会在这里被拒绝
+        if isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 10:
+            raise ConvertJsonError(f"{cls.__name__} score is not a number from 0 to 10: {response[:500]}")
+        return score
+
+    @classmethod
     def process_response(cls, response: str) -> EvalDetail:
         """
         处理LLM响应
@@ -267,22 +277,36 @@ class LLMRAGFaithfulness(BaseOpenAI):
             response_json = json.loads(response.strip())
         except json.JSONDecodeError:
             raise ConvertJsonError(f"Convert to JSON format failed: {response}")
+        if not isinstance(response_json, dict):
+            raise ConvertJsonError(f"{cls.__name__} response is not a JSON object: {response[:500]}")
 
         # 解析响应
-        score = response_json.get("score", 0)
-        statements = response_json.get("statements", [])
+        statements = response_json.get("statements")
+        verdicts = read_verdicts(cls.__name__, statements, "verdict", response)
 
         # 生成评估理由
-        faithful_count = sum(1 for stmt in statements if stmt.get("verdict", 0) == 1)
-        total_count = len(statements)
+        faithful_count = sum(verdicts)
+        total_count = len(verdicts)
 
         if total_count > 0:
+            # 分数由 verdict 计算：(忠实陈述数 / 总陈述数) × 10；判官自己写的 score 只用来核对
+            reported = response_json.get("score")
+            score = faithful_count * 10 / total_count
+            # 0.1 的容差放过正常的四舍五入，例如 2/3 写成 6.67 或 6.7
+            is_number = isinstance(reported, (int, float)) and not isinstance(reported, bool)
+            if is_number and not score - 0.1 <= reported <= score + 0.1:
+                log.warning(
+                    f"{cls.__name__} score {reported} disagrees with the verdicts "
+                    f"({faithful_count}/{total_count}); scoring from the verdicts"
+                )
             reason = f"共提取{total_count}个陈述，其中{faithful_count}个忠实于上下文，{total_count - faithful_count}个不忠实于上下文。"
             # 添加每个陈述的详细信息
-            for i, stmt in enumerate(statements, 1):
-                status = "忠实" if stmt.get("verdict", 0) == 1 else "不忠实"
+            for i, (stmt, verdict) in enumerate(zip(statements, verdicts), 1):
+                status = "忠实" if verdict == 1 else "不忠实"
                 reason += f"\n{i}. [{status}] {stmt.get('statement', '')}\n   理由: {stmt.get('reason', '')}"
         else:
+            # 0/0 没有定义，沿用判官给出的 score（缺失时为 0）
+            score = cls._read_fallback_score(response_json, response)
             reason = "未提取到任何陈述"
 
         result = EvalDetail(metric=cls.__name__)

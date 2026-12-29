@@ -108,6 +108,10 @@ class Dataset:
     def get_data(self, **kwargs) -> Generator[Data, None, None]:
         """Eval Data Generator."""
 
+    def get_data_for_run(self, output_path: str) -> Generator[Data, None, None]:
+        """Read evaluation data with access to the task output directory."""
+        return self.get_data()
+
     def to_json(self) -> str:
         """Obtains a JSON string representation of the :py:class:`Dataset
         <dingo.data.dataset.Dataset>`.

@@ -1,8 +1,13 @@
 import json
-from typing import Any, Dict, Generator, Optional, Union
+from base64 import b64encode
+from contextlib import closing
+from datetime import date, time, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, Generator, Iterable, Optional, Union
+from uuid import UUID
 
 from dingo.data.dataset.base import Dataset
-from dingo.data.datasource import DataSource
 from dingo.data.datasource.sql import SqlDataSource
 from dingo.io import Data
 
@@ -59,18 +64,61 @@ class SqlDataset(Dataset):
         )
         return config
 
-    def get_data(self) -> Generator[Data, None, None]:
-        """
-        Returns the input model for the dataset.
-        Convert data here.
-        """
-        for data_raw in self._ds:
+    def get_data(self, *, output_path: Optional[str] = None) -> Generator[Data, None, None]:
+        """Read streamed SQL rows or use the configured JSONL export."""
+        sql_config = self.input_args.dataset.sql_config
+        if not sql_config.export_jsonl:
+            yield from self._convert_rows(self._ds)
+            return
+
+        output_dir = Path(self.input_args.output_path if output_path is None else output_path)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        export_path = output_dir / "sql_export.jsonl"
+        self._export_jsonl(export_path)
+        try:
+            with export_path.open(encoding="utf-8") as source_file:
+                yield from self._convert_rows(map(json.loads, source_file))
+        finally:
+            if sql_config.delete_jsonl:
+                export_path.unlink(missing_ok=True)
+
+    def get_data_for_run(self, output_path: str) -> Generator[Data, None, None]:
+        return self.get_data(output_path=output_path)
+
+    def _convert_rows(self, rows: Iterable[Dict[str, Any]]) -> Generator[Data, None, None]:
+        for data_raw in rows:
             data: Union[Generator[Data], Data] = self.converter(data_raw)
             if isinstance(data, Generator):
-                for d in data:
-                    yield d
+                yield from data
             else:
                 yield data
+
+    def _export_jsonl(self, export_path: Path) -> None:
+        """Write the full query result and release the connection before reading it back."""
+        output_file = export_path.open("x", encoding="utf-8", newline="\n")
+        try:
+            try:
+                with output_file, closing(self._ds) as rows:
+                    for row in rows:
+                        line = json.dumps(
+                            row, ensure_ascii=False, allow_nan=False, default=self._json_default
+                        )
+                        output_file.write(line + "\n")
+            finally:
+                self.source.engine.dispose()
+        except BaseException:
+            export_path.unlink(missing_ok=True)
+            raise
+
+    @staticmethod
+    def _json_default(value: Any) -> str:
+        if isinstance(value, (date, time)):
+            return value.isoformat()
+        if isinstance(value, (Decimal, timedelta, UUID)):
+            return str(value)
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return b64encode(value).decode("ascii")
+        raise TypeError(f"Cannot export SQL value of type {type(value).__name__} to JSONL")
 
     @property
     def ds(self):
@@ -81,7 +129,7 @@ class SqlDataset(Dataset):
         return self._ds
 
     @property
-    def source(self) -> DataSource:
+    def source(self) -> SqlDataSource:
         """SQL dataset source information.
         Returns:
             A SqlDataSource instance

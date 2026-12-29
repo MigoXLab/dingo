@@ -665,6 +665,10 @@ executor = Executor.exec_map["spark"](input_args, spark_session=spark, spark_rdd
 result = executor.execute()
 ```
 
+### 复核已保存的评审决策
+
+使用 `dingo calibrate-judge --input panel.jsonl` 将已保存的评审决策与独立复核的人工标签进行对比。报告按评估项给出一致率、方向性错误和覆盖率，不调用任何模型。加上 `--human-field <字段名>` 可直接读取 Dingo 在 `result_save.merge: true` 时写出的 `all_results.jsonl`。输入格式和分母说明见[评审校准指南](docs/judge_calibration.md)。
+
 ### 检索平台评测
 
 评估搜索 API 在 MTEB 标准检索基准（SciFact、SCIDOCS 等）上的表现，支持 NDCG、Recall、MRR 等指标。
@@ -719,7 +723,7 @@ print(result)
 2. **详细报告**：每个规则违反的具体问题
 
 报告说明：
-1. **score**: `num_good` / `total`
+1. **score**: (`num_good` - `num_not_applicable`) / (`total` - `num_not_applicable`)。`num_not_applicable` 统计没有任何评估适用的记录（例如 LLM 判官调用失败）。这些记录仍计入 `num_good` 和 `total`，但不计入 score；没有任何适用记录时 score 为 0。`execution_errors` 按字段和评估器统计执行失败的评估次数，例如 `{"content": {"LLMInstructionClarity": 2}}`。它也包括已由其他评估器判定的记录（`num_not_applicable` 不统计这些记录），且不受 `result_save` 影响。没有失败时不输出该字段。
 2. **type_ratio**: 类型的数量 / 总数, 例如: `QUALITY_BAD_COMPLETENESS` / `total`
 
 概要示例：
@@ -735,6 +739,7 @@ print(result)
     "num_good": 1,
     "num_bad": 1,
     "total": 2,
+    "num_not_applicable": 0,
     "type_ratio": {
         "content": {
             "QUALITY_BAD_COMPLETENESS.RuleColonEnd": 0.5,

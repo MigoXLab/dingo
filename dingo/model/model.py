@@ -1,7 +1,8 @@
 import importlib
 import inspect
 import os
-from typing import Callable, Dict, List
+from threading import Lock
+from typing import Callable, Dict, List, Optional, Tuple, Type
 
 from pydantic import BaseModel
 
@@ -36,6 +37,11 @@ class Model:
         str, BaseRule
     ] = {}  # such as: {'RuleAlphaWords': <class.RuleAlphaWords>}
     llm_name_map: Dict[str, BaseLLM] = {}
+
+    # configured subclasses of rules, oldest first
+    _configured_rules: Dict[Tuple[Type[BaseRule], str, str], Type[BaseRule]] = {}
+    _configured_rules_lock = Lock()
+    _max_configured_rules = 128
 
     def __init__(self):
         return
@@ -185,6 +191,35 @@ class Model:
             if v is not None:
                 setattr(config_default, k, v)
         setattr(rule, "dynamic_config", config_default)
+
+    @classmethod
+    def get_configured_rule(
+        cls, rule: Type[BaseRule], rule_config: Optional[EvaluatorRuleArgs]
+    ) -> Type[BaseRule]:
+        """
+        Return a rule class that uses rule_config, leaving the given class unchanged.
+
+        Most rules read dynamic_config in a classmethod, so the config has to be on a
+        class. The registered class is shared by all evaluators and threads, so each
+        config gets its own subclass. The subclass is reused for the same config, because
+        rules keep loaded resources (word lists, models) on their class.
+        """
+        if not rule_config:
+            return rule
+        key = (rule, repr(rule.dynamic_config), repr(rule_config))
+        with cls._configured_rules_lock:
+            configured = cls._configured_rules.get(key)
+            if configured is None:
+                configured = type(rule.__name__, (rule,), {
+                    "__module__": rule.__module__,
+                    "__qualname__": rule.__qualname__,
+                    "__doc__": rule.__doc__,
+                })
+                cls.set_config_rule(configured, rule_config)
+                if len(cls._configured_rules) >= cls._max_configured_rules:
+                    cls._configured_rules.pop(next(iter(cls._configured_rules)))
+                cls._configured_rules[key] = configured
+            return configured
 
     @classmethod
     def set_config_llm(cls, llm: BaseLLM, llm_config: EvaluatorLLMArgs):

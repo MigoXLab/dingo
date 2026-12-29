@@ -227,6 +227,8 @@ ValueError: Embedding model not initialized. Please configure 'embedding_config'
 Faithfulness = (Context-supported claims / Total claims) × 10
 ```
 
+The score is counted from the judge's verdicts, not taken from the total the judge writes. A reply without a `statements` list, or with a verdict that is not 0 or 1, is reported as an execution error and gets no score. If the judge finds no statements at all, its own score is kept (0 if it gives none); a score that is not a number from 0 to 10 is an execution error too.
+
 **Recommended Threshold**: 7 (out of 10)
 
 ---
@@ -249,6 +251,8 @@ Where:
 - E_gi: Embedding of the i-th generated question
 - E_o: Embedding of the original question
 ```
+
+If every reply marks the answer as noncommittal, the score is 0. Otherwise a reply without a `question`, or any reply whose `noncommittal` is not 0 or 1, is reported as an execution error and the answer gets no score.
 
 **⚠️ Important**: This metric **requires `embedding_config`**:
 - `model`: Embedding model name (e.g., `text-embedding-3-large`, `BAAI/bge-m3`)
@@ -285,6 +289,8 @@ Where:
 - Irrelevant context: Average score < threshold
 ```
 
+A reply whose `rating` is not 0, 1 or 2 is reported as an execution error and gets no score.
+
 **Recommended Threshold**: 5 (out of 10)
 
 ---
@@ -302,6 +308,8 @@ Where:
 ```
 Context Recall = (Context-supported reference claims / Total reference claims) × 10
 ```
+
+A reply without a `classifications` list, or with an `attributed` value that is not 0 or 1, is reported as an execution error and gets no score. An empty list scores 0.
 
 **Note**: **Requires reference answer (reference)**, typically used in evaluation phase
 
@@ -329,6 +337,8 @@ Where:
 - Precision@k: Precision in first k documents, 0.0 to 1.0
 - Precision@k = Relevant count in first k / k
 ```
+
+Every context counts through its rank, so if the judge's `verdict` for one of them cannot be read as true or false, the whole answer is reported as an execution error and gets no score.
 
 **Note**: **Requires reference answer (reference)** to judge which contexts are relevant
 

@@ -5,10 +5,13 @@ Integration tests for AgentHallucination evaluator
 import json
 from unittest.mock import patch
 
+import pytest
+
 from dingo.config.input_args import EvaluatorLLMArgs
 from dingo.io import Data
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.agent.agent_hallucination import AgentHallucination
+from dingo.utils.exception import ConvertJsonError
 
 
 class TestAgentHallucination:
@@ -150,9 +153,8 @@ class TestAgentHallucination:
             mock_send.return_value = 'Not valid JSON'
 
             data = Data(content="Test content")
-            claims = AgentHallucination._extract_claims(data)
-
-            assert claims == []
+            with pytest.raises(ConvertJsonError):
+                AgentHallucination._extract_claims(data)
 
     def test_extract_claims_limits_to_five(self):
         """Test that claim extraction limits to 5 claims"""
@@ -287,7 +289,8 @@ class TestAgentHallucination:
             data = Data(content="Test content")
             result = AgentHallucination.eval(data)
 
-            assert result.status is True
+            assert result.not_applicable_kind == "execution_error"  # not a quality issue
+            assert result.status is False
             assert any("NO_WEB_CONTEXT" in label for label in result.label)
 
     def test_tool_availability(self):

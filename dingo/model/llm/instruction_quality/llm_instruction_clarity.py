@@ -17,7 +17,9 @@ from dingo.io.input import RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.instruction_quality.score import read_score
 from dingo.utils import log
+from dingo.utils.exception import ConvertJsonError
 
 
 @Model.llm_register("LLMInstructionClarity")
@@ -242,7 +244,7 @@ Output:
             parsed = json.loads(response)
 
             # 提取分数和维度信息
-            score = float(parsed.get("score", 0))
+            score = read_score(parsed, "score")
             dimensions = parsed.get("dimensions", {})
             issues = parsed.get("issues", [])
             strengths = parsed.get("strengths", [])
@@ -252,10 +254,10 @@ Output:
             # 构建详细的 reason
             detailed_reason = f"指令清晰度评分: {score}/10\n\n"
             detailed_reason += "维度得分:\n"
-            detailed_reason += f"  - 自描述性: {dimensions.get('self_descriptiveness', 0)}/2.5\n"
-            detailed_reason += f"  - 一致性: {dimensions.get('consistency', 0)}/2.5\n"
-            detailed_reason += f"  - 具体性: {dimensions.get('specificity', 0)}/2.5\n"
-            detailed_reason += f"  - 完整性: {dimensions.get('completeness', 0)}/2.5\n\n"
+            detailed_reason += f"  - 自描述性: {dimensions.get('self_descriptiveness', 'N/A')}/2.5\n"
+            detailed_reason += f"  - 一致性: {dimensions.get('consistency', 'N/A')}/2.5\n"
+            detailed_reason += f"  - 具体性: {dimensions.get('specificity', 'N/A')}/2.5\n"
+            detailed_reason += f"  - 完整性: {dimensions.get('completeness', 'N/A')}/2.5\n\n"
 
             if strengths:
                 detailed_reason += "优点:\n"
@@ -294,16 +296,9 @@ Output:
                 result.label = ["QUALITY_BAD.INSTRUCTION_CLARITY_FAIL"]
 
         except json.JSONDecodeError as e:
-            log.error(f"Failed to parse JSON response: {e}")
-            result.status = True
-            result.score = 0
-            result.label = ["QUALITY_BAD.INSTRUCTION_CLARITY_ERROR"]
-            result.reason = [f"评估失败: JSON 解析错误 - {str(e)}"]
+            # BaseOpenAI.eval saves this as an execution error, not as a quality issue.
+            raise ConvertJsonError(f"评估失败: JSON 解析错误 - {str(e)}") from e
         except Exception as e:
-            log.error(f"Error processing response: {e}")
-            result.status = True
-            result.score = 0
-            result.label = ["QUALITY_BAD.INSTRUCTION_CLARITY_ERROR"]
-            result.reason = [f"评估失败: {str(e)}"]
+            raise ConvertJsonError(f"评估失败: {str(e)}") from e
 
         return result

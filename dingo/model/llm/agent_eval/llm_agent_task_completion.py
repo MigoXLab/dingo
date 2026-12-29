@@ -9,7 +9,7 @@ from typing import List
 
 from dingo.io.input import Data, RequiredField
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info, evidence_discipline
 
 
 @Model.llm_register("LLMAgentTaskCompletion")
@@ -24,6 +24,13 @@ class LLMAgentTaskCompletion(BaseLLMAgentEval):
     Output score reflects the degree to which the agent achieved the goal,
     produced accurate results, and covered all required aspects.
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentTaskCompletion",
+        "Uses recorded execution evidence to score whether the agent achieved the "
+        "task goal accurately and completely, while still crediting verifiable "
+        "partial progress.",
+    )
 
     eval_layer = "execution"
     input_data_type = "trace_summary"
@@ -44,7 +51,10 @@ all 4s → 7-8, all 3s → 5-6, all 2s → 3-4, all 1s → 0-2). Do not let the 
 contradict the dimension ratings. If the run was incomplete, credit verifiable
 partial progress rather than scoring 0.
 
-Respond in the same language as the input content for the "reason" field.
+""" + evidence_discipline(
+        "A step whose call returned nothing did not establish what it was\n"
+        "  there to establish, whatever the summary says it established."
+    ) + """
 
 Return your evaluation as a JSON object with this exact schema:
 {
@@ -60,9 +70,7 @@ Do not include any text outside the JSON object."""
     @classmethod
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for task completion evaluation."""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Objective

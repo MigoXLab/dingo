@@ -99,6 +99,29 @@ class BaseAgent(BaseOpenAI):
         raise NotImplementedError()
 
     @classmethod
+    def _execution_error(cls, error_name: str, reason: List[str]) -> EvalDetail:
+        """
+        Build the result for an evaluation that failed to run.
+
+        Same contract as BaseOpenAI.eval: a failed evaluation is not a quality issue.
+
+        Args:
+            error_name: Exception class name, or a fixed code if there is no exception
+            reason: Lines that explain the failure
+
+        Returns:
+            EvalDetail that is not applicable, with a REVIEW_EXECUTION_ERROR label
+        """
+        return EvalDetail(
+            metric=cls.__name__,
+            status=False,
+            applicable=False,
+            not_applicable_kind="execution_error",
+            label=[f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{error_name}"],
+            reason=reason,
+        )
+
+    @classmethod
     def execute_tool(cls, tool_name: str, **kwargs) -> Dict[str, Any]:
         """
         Execute a tool and return its results.
@@ -224,11 +247,7 @@ class BaseAgent(BaseOpenAI):
             plan = cls.plan_execution(input_data)
         except Exception as e:
             log.error(f"{cls.__name__} plan_execution failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = ["AGENT_ERROR.PLAN_FAILED"]
-            result.reason = [f"Failed to create execution plan: {str(e)}"]
-            return result
+            return cls._execution_error(type(e).__name__, [f"Failed to create execution plan: {str(e)}"])
 
         # Execute plan
         results = []
@@ -268,11 +287,7 @@ class BaseAgent(BaseOpenAI):
             return cls.aggregate_results(input_data, results)
         except Exception as e:
             log.error(f"{cls.__name__} aggregate_results failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = ["AGENT_ERROR.AGGREGATION_FAILED"]
-            result.reason = [f"Failed to aggregate results: {str(e)}"]
-            return result
+            return cls._execution_error(type(e).__name__, [f"Failed to aggregate results: {str(e)}"])
 
     # ============================================================
     # LangChain Agent Path (LangChain 1.0 create_agent)
@@ -404,15 +419,12 @@ class BaseAgent(BaseOpenAI):
             EvalDetail with evaluation results
 
         Note:
-            All errors are caught and returned as EvalDetail with
-            status=True (indicating an error/issue) and appropriate labels.
+            All errors are caught and returned as an execution error
+            (not applicable), never as a quality issue.
         """
         # Check if LangChain is available
         if not cls._check_langchain_available():
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}DEPENDENCY_MISSING"]
-            result.reason = [
+            return cls._execution_error("DEPENDENCY_MISSING", [
                 "LangChain is not installed but required for agent-based evaluation.",
                 "",
                 "Install with:",
@@ -421,8 +433,7 @@ class BaseAgent(BaseOpenAI):
                 "  pip install 'dingo-python[agent]'",
                 "",
                 "Alternatively, use the legacy agent path by setting use_agent_executor=False"
-            ]
-            return result
+            ])
 
         try:
             from dingo.model.llm.agent.agent_wrapper import AgentWrapper
@@ -470,19 +481,11 @@ class BaseAgent(BaseOpenAI):
 
         except ImportError as e:
             log.error(f"{cls.__name__}: LangChain not installed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}LANGCHAIN_NOT_INSTALLED"]
-            result.reason = [
+            return cls._execution_error(type(e).__name__, [
                 f"LangChain dependencies not installed: {str(e)}",
                 "Install with: pip install langchain>=1.0.0 langchain-openai"
-            ]
-            return result
+            ])
 
         except Exception as e:
             log.error(f"{cls.__name__} LangChain agent evaluation failed: {e}")
-            result = EvalDetail(metric=cls.__name__)
-            result.status = True
-            result.label = [f"{QualityLabel.QUALITY_BAD_PREFIX}AGENT_ERROR"]
-            result.reason = [f"LangChain agent failed: {str(e)}"]
-            return result
+            return cls._execution_error(type(e).__name__, [f"LangChain agent failed: {str(e)}"])

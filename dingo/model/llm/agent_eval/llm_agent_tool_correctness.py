@@ -10,7 +10,7 @@ from typing import List
 
 from dingo.io.input import Data, RequiredField
 from dingo.model import Model
-from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval
+from dingo.model.llm.agent_eval.base_llm_agent_eval import BaseLLMAgentEval, agent_metric_info
 
 
 @Model.llm_register("LLMAgentToolCorrectness")
@@ -26,6 +26,12 @@ class LLMAgentToolCorrectness(BaseLLMAgentEval):
     each tool choice was appropriate given the task and execution context,
     without requiring a ground-truth tool sequence.
     """
+
+    _metric_info = agent_metric_info(
+        "LLMAgentToolCorrectness",
+        "Uses a referenceless LLM judge to assess whether every selected tool was "
+        "appropriate and necessary for the task and its execution context.",
+    )
 
     eval_layer = "action"
     input_data_type = "tool_calls"
@@ -49,8 +55,6 @@ List specific issues (wrong tool chosen, tool used out of order, missing tool th
 A score of 10 means every tool call was correct and necessary.
 A score of 0 means all tool calls were wrong or the agent failed to use required tools.
 
-Respond in the same language as the input content for the "reason" field.
-
 Return your evaluation as a JSON object with this exact schema:
 {
   "correct_calls": <integer>,
@@ -66,9 +70,7 @@ Do not include any text outside the JSON object."""
     @classmethod
     def build_messages(cls, input_data: Data) -> List[dict]:
         """Build LLM messages for tool correctness evaluation."""
-        lang_hint = cls._detect_language_hint(
-            str(input_data.prompt) + str(input_data.content)
-        )
+        lang_hint = cls.language_hint_for(input_data)
         user_content = f"""{cls.prompt}
 
 ## Task Objective

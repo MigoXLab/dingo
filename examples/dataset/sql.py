@@ -12,9 +12,16 @@ SQL Dataset 使用示例
     # SQLite: 已内置
 """
 
+import argparse
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from dingo.config import DatasetArgs, DatasetSqlArgs, InputArgs
 from dingo.data.dataset import SqlDataset
 from dingo.data.datasource.sql import SqlDataSource
+from dingo.exec import LocalExecutor
 
 
 # ============= 示例 1: PostgreSQL =============
@@ -238,7 +245,47 @@ def example_complex_query():
             break
 
 
+def example_sqlite_export(delete_jsonl: bool = False):
+    """先将 SQLite 查询结果下载到本次任务的输出目录，再质检。"""
+    with TemporaryDirectory() as temp_dir:
+        database = Path(temp_dir) / "evaluation.db"
+        with closing(sqlite3.connect(database)) as conn:
+            conn.execute("CREATE TABLE samples (id INTEGER PRIMARY KEY, content TEXT)")
+            conn.execute("INSERT INTO samples VALUES (1, ?)", ("这是一条用于质检的样本。",))
+            conn.commit()
+
+        input_args = InputArgs(
+            task_name="sqlite_export_eval",
+            input_path="SELECT id, content FROM samples ORDER BY id",
+            dataset=DatasetArgs(
+                source="sql",
+                format="jsonl",
+                sql_config=DatasetSqlArgs(
+                    dialect="sqlite",
+                    database=str(database),
+                    export_jsonl=True,
+                    delete_jsonl=delete_jsonl,
+                ),
+            ),
+            evaluator=[{"evals": [{"name": "RuleAbnormalChar"}]}],
+        )
+        summary = LocalExecutor(input_args).execute()
+        print(f"完成 {summary.total} 条数据的质检，输出目录为 {summary.output_path}")
+        if not delete_jsonl:
+            print(f"下载文件保存在 {Path(summary.output_path) / 'sql_export.jsonl'}")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--export-jsonl", action="store_true", help="运行 SQLite 下载后质检示例")
+    parser.add_argument("--delete-jsonl", action="store_true", help="任务收尾时删除下载文件，需配合 --export-jsonl")
+    args = parser.parse_args()
+    if args.delete_jsonl and not args.export_jsonl:
+        parser.error("--delete-jsonl requires --export-jsonl")
+    if args.export_jsonl:
+        example_sqlite_export(delete_jsonl=args.delete_jsonl)
+        raise SystemExit(0)
+
     print("=" * 60)
     print("SQL Dataset 示例")
     print("=" * 60)

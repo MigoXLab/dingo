@@ -23,10 +23,10 @@ logger = logging.getLogger(__name__)
 
 
 def normalize_title(title: str) -> str:
-    """Lower-case, strip accents and non-alphanumeric chars for fuzzy matching."""
+    """Lowercase and strip accents and punctuation, keeping Unicode letters and numbers."""
     title = unicodedata.normalize("NFKD", title)
     title = title.lower()
-    return re.sub(r"[^a-z0-9]", "", title)
+    return re.sub(r"[\W_]", "", title)
 
 
 def strip_d_prefix(doc_id: str) -> str:

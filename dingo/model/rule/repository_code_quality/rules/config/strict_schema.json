@@ -1,0 +1,73 @@
+{
+  "required_fields": [
+    "track_id",
+    "source",
+    "content",
+    "language"
+  ],
+  "field_aliases": {
+    "sha256": [
+      "dedup_content_sha256"
+    ]
+  },
+  "fields": {
+    "track_id": {
+      "types": [
+        "string",
+        "integer"
+      ],
+      "non_empty": true
+    },
+    "sha256": {
+      "types": [
+        "string"
+      ],
+      "non_empty": true,
+      "regex": "^[0-9a-f]{64}$"
+    },
+    "source": {
+      "types": [
+        "string"
+      ],
+      "non_empty": true,
+      "max_length": 4096,
+      "regex": "^(s3://[^\\s]+|https?://[^\\s]+|file://[^\\s]+|/[^\\s]+|[A-Za-z0-9_.-]+)$"
+    },
+    "content": {
+      "types": [
+        "string"
+      ],
+      "non_empty": true
+    },
+    "language": {
+      "types": [
+        "string"
+      ],
+      "non_empty": true,
+      "max_length": 64
+    }
+  },
+  "content": {
+    "replacement_char_max_count": 20,
+    "replacement_char_max_ratio": 0.01,
+    "illegal_control_char_max_count": 0,
+    "short_placeholder_max_chars": 32,
+    "short_error_max_chars": 128,
+    "truncation_detection_enabled": true,
+    "syntax_validation_enabled": true,
+    "truncation_min_chars": 80,
+    "truncation_max_chars": 2000000,
+    "truncation_tail_bytes": 512
+  },
+  "quality": {
+    "private_use_comment_max_count": 20,
+    "contextual_format_char_max_count": 0,
+    "extreme_min_chars": 20,
+    "extreme_max_chars": 2000000,
+    "extreme_max_line_length": 20000,
+    "extreme_avg_line_length": 1000,
+    "low_info_min_chars": 200,
+    "low_info_compression_ratio": 0.08,
+    "low_info_unique_line_ratio": 0.08
+  }
+}

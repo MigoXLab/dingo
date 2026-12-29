@@ -12,6 +12,7 @@ from dingo.io.input import Data, RequiredField
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
 from dingo.model.llm.base_openai import BaseOpenAI
+from dingo.model.llm.instruction_quality.score import read_score
 from dingo.utils import log
 from dingo.utils.exception import ConvertJsonError
 
@@ -114,7 +115,7 @@ Here is the text:
             raise ConvertJsonError(f'Convert to JSON format failed: {cleaned_response}')
 
         # Extract score and reason from response
-        score = response_json.get('score', 0)
+        score = response_json.get('score')
         reason = response_json.get('reason', '')
 
         result = EvalDetail(metric=cls.__name__)
@@ -122,7 +123,7 @@ Here is the text:
         # Meta-rater uses 1-5 scoring, with higher scores being better;
         # We normalize this to binary classification for compatibility
         # Scores >= 3 are considered "good quality", < 3 are "low quality"
-        if score >= 3:
+        if read_score(response_json, 'score', highest=5) >= 3:
             result.status = False
             # result.type = cls.prompt.metric_type
             # result.name = "HighQuality"

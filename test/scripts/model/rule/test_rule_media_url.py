@@ -28,6 +28,8 @@ AVIF = b"\x00\x00\x00\x20ftypavif" + b"\x00" * 100
 WEBM = b"\x1aE\xdf\xa3" + b"\x00" * 100
 M3U8 = b"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=1280000\n"
 HTML = b"<html><head><title>403</title></head><body>denied</body></html>"
+HTML_WITH_SVG = (b'<!DOCTYPE html><html><head><title>404</title></head><body>'
+                 b'<svg viewBox="0 0 1 1"></svg>Not found</body></html>')
 JSON_BODY = b'{"code":40301,"message":"signed url expired"}'
 
 
@@ -106,6 +108,9 @@ def assert_inconclusive(result):
         (M3U8, "m3u8"),
         (b'<?xml version="1.0"?><MPD xmlns="urn:mpeg"></MPD>', "mpd"),
         (HTML, "html"),
+        (HTML_WITH_SVG, "html"),
+        (b'<?xml version="1.0"?><svg><foreignObject><html></html></foreignObject></svg>', "svg"),
+        (b'<?xml version="1.0"?><!-- for <html> pages --><svg></svg>', "svg"),
         (JSON_BODY, "json"),
         (b"\x01\x02\x03\x04\x05", "unknown"),
         (b"", ""),
@@ -234,6 +239,14 @@ def test_image_200_html_body_is_dead():
         result = RuleImageLinkAccessible.eval(data)
     assert result.status is True
     assert result.label == ["QUALITY_BAD_EFFECTIVENESS.RuleImageLinkAccessible"]
+    assert "not_media" in result.reason[0]
+
+
+def test_image_200_html_body_with_inline_svg_is_dead():
+    data = Data(images_url=["https://cdn.example/error.jpg"])
+    with patch("requests.get", return_value=fake_response(200, HTML_WITH_SVG)):
+        result = RuleImageLinkAccessible.eval(data)
+    assert result.status is True
     assert "not_media" in result.reason[0]
 
 

@@ -11,6 +11,7 @@ Three facts from connectivity surveys over real UGC corpora drive the design:
 """
 
 import json
+import re
 import time
 from typing import NamedTuple, Optional
 from urllib.parse import parse_qs, urlparse
@@ -195,11 +196,10 @@ def sniff_format(head: bytes) -> str:
     if stripped.startswith(b"#EXTM3U"):
         return "m3u8"
     if stripped[:1] == b"<":
-        low = markup.lower()
-        for tag, name in _MARKUP_TAGS:
-            if tag in low:
-                return name
-        return "xml"
+        low = re.sub(rb"<!--.*?-->", b"", markup.lower(), flags=re.S)
+        # The first tag is the outermost one: an HTML page may contain an inline <svg>
+        found = [(low.find(tag), name) for tag, name in _MARKUP_TAGS if tag in low]
+        return min(found)[1] if found else "xml"
     if stripped[:1] in (b"{", b"["):
         return "json"
     return "unknown"

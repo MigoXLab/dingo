@@ -1,10 +1,16 @@
+import importlib.util
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-import mcp_server
 from dingo.exec import Executor
 from dingo.model.llm.text_quality.llm_text_repeat import LLMTextRepeat
+
+# mcp_server.py is a standalone script, not part of the installed package.
+_spec = importlib.util.spec_from_file_location("mcp_server", Path(__file__).resolve().parents[3] / "mcp_server.py")
+mcp_server = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(mcp_server)
 
 
 @pytest.fixture
@@ -60,3 +66,10 @@ def test_llm_given_by_name_and_by_prompt_runs_once(run_llm):
 def test_llm_evaluation_without_a_known_llm_is_an_error(run_llm):
     with pytest.raises(ValueError, match="No LLM evaluator found for \\['PromptRepeat'\\]"):
         run_llm("", custom_config={"prompt_list": ["PromptRepeat"]})
+
+
+def test_empty_entries_in_prompt_list_are_skipped(run_llm):
+    evals = run_llm("", custom_config={"prompt_list": [None, "LLMTextRepeat"]})
+    assert [item.name for item in evals] == ["LLMTextRepeat"]
+    with pytest.raises(ValueError, match="No LLM evaluator found"):
+        run_llm("", custom_config={"prompt_list": [None]})

@@ -698,6 +698,9 @@ def _run_dingo_evaluation_internal(
             prompt_list = [eval_group_name]
         if prompt_list:
             for prompt_name in prompt_list:
+                if not prompt_name:
+                    # An LLM without a prompt would match an empty entry
+                    continue
                 # Find the LLM with this name, or the LLM class that uses this prompt
                 try:
                     Model.load_model()

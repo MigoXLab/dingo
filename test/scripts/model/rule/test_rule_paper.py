@@ -191,6 +191,7 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("citation_normalized_percentile", {"value": 0, "is_in_top_1_percent": False, "is_in_top_10_percent": False}, None),
     ("citation_normalized_percentile", {"value": 1.1}, "value.out_of_range"),
     ("citation_normalized_percentile", {"value": True}, "value.wrong_type"),
+    ("citation_normalized_percentile", {"value": "0.0001"}, "value.wrong_type"),
     (
         "citation_normalized_percentile",
         {"value": 0.99, "is_in_top_1_percent": True, "is_in_top_10_percent": 1},
@@ -217,6 +218,27 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("value, expected_label", [
+    (Decimal("0"), "QUALITY_GOOD"),
+    (Decimal("0.0001"), "QUALITY_GOOD"),
+    (Decimal("1"), "QUALITY_GOOD"),
+    (Decimal("-0.0001"), "citation_normalized_percentile.value.out_of_range"),
+    (Decimal("1.00000000000000000001"), "citation_normalized_percentile.value.out_of_range"),
+    (Decimal("Infinity"), "citation_normalized_percentile.value.out_of_range"),
+    (Decimal("sNaN"), "citation_normalized_percentile.value.out_of_range"),
+])
+def test_paper_citation_normalized_percentile_decimal(value, expected_label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["citation_normalized_percentile"]})
+    data = Data(citation_normalized_percentile={
+        "value": value,
+        "is_in_top_1_percent": False,
+        "is_in_top_10_percent": False,
+    })
+
+    assert model.eval(data).label == [expected_label]
 
 
 @pytest.mark.parametrize("field, values", [

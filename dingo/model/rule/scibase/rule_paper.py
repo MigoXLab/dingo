@@ -648,9 +648,9 @@ def check_citation_normalized_percentile(citation_normalized_percentile: Any) ->
     value = citation_normalized_percentile["value"]
     if value is None:
         return BaseFieldValidation._fail("value.null", "percentile value is null")
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
+    if not isinstance(value, (int, float, Decimal)) or isinstance(value, bool):
         return BaseFieldValidation._fail("value.wrong_type", "percentile value must be numeric")
-    if not 0 <= value <= 1:
+    if (isinstance(value, Decimal) and not value.is_finite()) or not 0 <= value <= 1:
         return BaseFieldValidation._fail("value.out_of_range", "percentile value must be between 0 and 1")
     for key in ("is_in_top_1_percent", "is_in_top_10_percent"):
         if key not in citation_normalized_percentile:

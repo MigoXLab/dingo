@@ -1,11 +1,30 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from dingo.io.input import Data
 from dingo.model.rule.scibase.rule_quanliang import RuleQuanliangFieldValidation
 
 
 class TestRuleQuanliangFieldValidation:
+    @pytest.mark.parametrize(
+        ("raw", "name"),
+        [
+            (r"P. Erd\H{o}s", r"P. Erd\H{o}s"),
+            (r"P. Erd\\H{o}s \H", r"P. Erd\H{o}s \H"),
+            (r"\universe \u00e9", r"\universe é"),
+        ],
+    )
+    def test_invalid_json_escape_is_repaired(self, raw, name):
+        model = RuleQuanliangFieldValidation()
+        model.dynamic_config = model.dynamic_config.model_copy(deep=True)
+        model.dynamic_config.key_list = ["author"]
+        author = '[{"name": "%s", "orcid": ""}]' % raw
+
+        assert model.normalize_record({"author": author})["author"] == [{"name": name, "orcid": ""}]
+        assert model.eval(Data(author=author)).status is False
+
     def test_access_oa_consistency_valid_combinations(self):
         cases = [
             {

@@ -11,6 +11,7 @@ Key Changes from AgentExecutor:
 - Built-in persistence and checkpointing support
 """
 
+from itertools import takewhile
 from typing import Any, Dict, List, Optional
 
 from dingo.utils import log
@@ -263,11 +264,17 @@ class AgentWrapper:
             for i, message in enumerate(messages):
                 # Check if AI message has tool calls
                 if isinstance(message, AIMessage) and hasattr(message, 'tool_calls'):
+                    responses = list(takewhile(lambda m: isinstance(m, ToolMessage), messages[i + 1:]))
                     for tool_call in message.tool_calls:
-                        # Find corresponding tool response
-                        observation = ""
-                        if i + 1 < len(messages) and isinstance(messages[i + 1], ToolMessage):
-                            observation = messages[i + 1].content
+                        # Find corresponding tool response by ID; without an ID, use the first one
+                        call_id = tool_call.get('id')
+                        observation = next(
+                            (
+                                response.content for response in responses
+                                if not call_id or getattr(response, 'tool_call_id', None) in (None, '', call_id)
+                            ),
+                            "",
+                        )
 
                         tool_calls.append({
                             'tool': tool_call.get('name', 'unknown'),

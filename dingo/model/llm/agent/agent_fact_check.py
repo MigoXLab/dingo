@@ -296,14 +296,14 @@ Always include SOURCES with specific URLs when you perform web searches."""
             line = line.strip()
 
             # Check if we're entering the SOURCES section
-            if line.upper().startswith('SOURCES:'):
+            if re.match(r'[*_#\s]*SOURCES[*_]*:', line, re.IGNORECASE):
                 in_sources_section = True
                 continue
 
             if in_sources_section:
                 # Check if we've reached a new section (ends SOURCES section)
                 if line and ':' in line:
-                    section_header = line.split(':')[0].upper()
+                    section_header = line.split(':')[0].strip('*_# ').upper()
                     if section_header in ['EXPLANATION', 'EVIDENCE', 'HALLUCINATION_DETECTED']:
                         break
 
@@ -351,7 +351,10 @@ Always include SOURCES with specific URLs when you perform web searches."""
         # Primary parsing: Look for structured format with regex
         # Pattern: "HALLUCINATION_DETECTED: YES" or "HALLUCINATION_DETECTED: NO"
         match = re.search(
-            r'HALLUCINATION_DETECTED:\s*(YES|NO)',
+            # Models may add Markdown emphasis, e.g. "**HALLUCINATION_DETECTED:** YES"
+            r'HALLUCINATION_DETECTED[*_`]*\s*[:：][\s*_`\[]*(YES|NO)'
+            # Skip a copied template such as "YES or NO"
+            r'(?![\s*_`\]]*(?:/|or\b)[\s*_`\[]*(?:YES|NO)\b)',
             output,
             re.IGNORECASE
         )

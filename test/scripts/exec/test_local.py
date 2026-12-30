@@ -64,6 +64,38 @@ class TestLocal:
         assert (generated_path / "summary.json").is_file()
 
     @pytest.mark.parametrize("raw", [False, True])
+    def test_info_lists_return_each_record_once(self, tmp_path, monkeypatch, raw):
+        monkeypatch.setenv("LOCAL_DEPLOYMENT_MODE", "true")
+        long_text = "A sentence that is long enough."
+        records = [
+            {"question": "short:", "answer": "short:"},
+            {"question": "short", "answer": long_text},
+            {"question": long_text, "answer": long_text},
+        ]
+        input_path = tmp_path / "input.jsonl"
+        input_path.write_text(
+            "\n".join(json.dumps(record) for record in records), encoding="utf-8",
+        )
+        rules = [{"name": "RuleColonEnd"}, {"name": "RuleContentShort"}]
+        executor = LocalExecutor(InputArgs(
+            input_path=str(input_path), output_path=str(tmp_path / "outputs"),
+            dataset={"source": "local", "format": "jsonl"},
+            executor={"result_save": {"raw": raw, "good": True}},
+            evaluator=[
+                {"fields": {"content": "question"}, "evals": rules},
+                {"fields": {"content": "answer"}, "evals": rules},
+            ],
+        ))
+
+        summary = executor.execute()
+
+        assert (summary.num_bad, summary.num_good) == (2, 1)
+        bad = executor.get_bad_info_list()
+        good = executor.get_good_info_list()
+        assert sorted(record["dingo_id"] for record in bad) == ["1", "2"]
+        assert [record["dingo_id"] for record in good] == ["3"]
+
+    @pytest.mark.parametrize("raw", [False, True])
     @pytest.mark.parametrize("merge", [False, True])
     def test_ms_swift_evaluates_derived_fields_and_cleans_saved_records(
         self, tmp_path, monkeypatch, raw, merge,

@@ -15,6 +15,7 @@ from dingo.io.output.eval_detail import TokenUsage
 from dingo.model.llm.base import LLMCallResult
 from dingo.model.llm.compare.llm_code_compare import LLMCodeCompare
 from dingo.model.llm.compare.llm_html_extract_compare import LLMHtmlExtractCompare
+from dingo.model.llm.compare.llm_html_extract_compare_en import LLMHtmlExtractCompareEn
 from dingo.model.llm.compare.llm_html_extract_compare_v3 import LLMHtmlExtractCompareV3
 from dingo.model.llm.compare.llm_math_compare import LLMMathCompare
 from dingo.model.llm.compare.llm_table_compare import LLMTableCompare
@@ -26,6 +27,7 @@ LABELS = {
     LLMMathCompare: ["TOOL_EQUAL.math", "TOOL_ONE_BETTER.math", "TOOL_TWO_BETTER.math"],
     LLMTableCompare: ["TOOL_EQUAL.table", "TOOL_ONE_BETTER.table", "TOOL_TWO_BETTER.table"],
     LLMHtmlExtractCompare: ["TOOL_EQUAL.table", "TOOL_ONE_BETTER.table", "TOOL_TWO_BETTER.table"],
+    LLMHtmlExtractCompareEn: ["TOOL_EQUAL.table", "TOOL_ONE_BETTER.table", "TOOL_TWO_BETTER.table"],
     LLMHtmlExtractCompareV3: ["EXTRACTION_EQUAL", "PROMPT_BETTER", "CONTENT_BETTER"],
 }
 EVALUATORS = list(LABELS)

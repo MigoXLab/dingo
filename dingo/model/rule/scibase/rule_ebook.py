@@ -2,6 +2,7 @@
 
 import re
 from typing import Any, Callable
+from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
@@ -161,24 +162,6 @@ def _check_fulltext_string(value: Any, has_fulltext: Any) -> ValidationResult:
     return _ok()
 
 
-def check_fulltext_page_count(value: Any, has_fulltext: Any) -> ValidationResult:
-    if value is None and has_fulltext is True:
-        return _fail("required", f"value is required when {_HAS_FULLTEXT}=true")
-    return paper.check_access_xinghe_repository_page_cnt(value)
-
-
-def check_process_status(value: Any, has_fulltext: Any) -> ValidationResult:
-    if value is None:
-        if has_fulltext is True:
-            return _fail("required", f"value is required when {_HAS_FULLTEXT}=true")
-        return _ok()
-    if not isinstance(value, int) or isinstance(value, bool):
-        return _fail("wrong_type", "value must be an integer")
-    if value not in (0, 1):
-        return _fail("unsupported_value", "value must be 0 or 1")
-    return _ok()
-
-
 def _processed_status(record: dict[str, Any]) -> int | None:
     status = record.get(_PROCESS_STATUS)
     return 1 if type(status) is int and status == 1 else None
@@ -202,6 +185,20 @@ def _check_non_null(value: Any, check: Callable[..., ValidationResult], *context
     if value is None:
         return _fail("null", "value is null")
     return check(value, *context)
+
+
+def check_track_id(track_id: Any) -> ValidationResult:
+    if track_id is None:
+        return _fail("null", "value is null")
+    if not isinstance(track_id, str):
+        return _fail("wrong_type", "value must be a string")
+    try:
+        version = UUID(track_id).version
+    except ValueError:
+        return _fail("invalid_format", "value must be a UUIDv4")
+    if version != 4:
+        return _fail("invalid_format", "value must be a UUIDv4")
+    return _ok()
 
 
 @Model.rule_register("QUALITY_BAD_EFFECTIVENESS", ["xinghe", "quanliang"])
@@ -250,10 +247,12 @@ class RuleEbookFieldValidation(BaseFieldValidation):
         "access_xinghe_repository_origin_path": lambda record: _check_fulltext_string(
             record.get("access_xinghe_repository_origin_path"), record.get(_HAS_FULLTEXT),
         ),
-        "access_xinghe_repository_page_cnt": lambda record: check_fulltext_page_count(
+        "access_xinghe_repository_page_cnt": lambda record: paper.check_access_xinghe_repository_page_cnt(
             record.get("access_xinghe_repository_page_cnt"), record.get(_HAS_FULLTEXT),
         ),
-        _PROCESS_STATUS: lambda record: check_process_status(record.get(_PROCESS_STATUS), record.get(_HAS_FULLTEXT)),
+        _PROCESS_STATUS: lambda record: paper.check_access_xinghe_repository_process_status(
+            record.get(_PROCESS_STATUS), record.get(_HAS_FULLTEXT),
+        ),
         "access_xinghe_repository_processed_path": lambda record: _check_non_null(
             record.get("access_xinghe_repository_processed_path"),
             paper.check_access_xinghe_repository_processed_path, _processed_status(record),
@@ -300,7 +299,7 @@ class RuleEbookFieldValidation(BaseFieldValidation):
         "dewey_decimal_classifications": lambda record: _check_classifications(
             record.get("dewey_decimal_classifications"), _DDC, "DDC",
         ),
-        "track_id": lambda record: _check_non_null(record.get("track_id"), paper.check_track_id),
+        "track_id": lambda record: check_track_id(record.get("track_id")),
     }
 
     dynamic_config = EvaluatorRuleArgs(key_list=list(field_validators))

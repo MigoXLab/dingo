@@ -6,20 +6,20 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from dingo.config.input_args import EvaluatorRuleArgs
 from dingo.model.model import Model
 from dingo.model.rule.scibase.base_check_paper import URL_RE
 from dingo.model.rule.scibase.base_check_paper import check_abstract as _check_shared_abstract
-from dingo.model.rule.scibase.base_check_paper import (check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version, check_access_xinghe_repository_origin_path,
-                                                       check_access_xinghe_repository_sha256)
+from dingo.model.rule.scibase.base_check_paper import check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version, check_access_xinghe_repository_origin_path
+from dingo.model.rule.scibase.base_check_paper import check_access_xinghe_repository_sha256 as _check_shared_sha256
 from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
 from dingo.model.rule.scibase.base_check_paper import check_best_oa_location, check_citations, check_cited_by_api_url
 from dingo.model.rule.scibase.base_check_paper import check_doi as _check_shared_doi
 from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_primary_location, check_publication_published_date, check_publication_published_year,
                                                        check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
-                                                       check_publication_venue_name_unified, check_references, check_related_works, check_title)
+                                                       check_publication_venue_name_unified, check_references, check_related_works)
+from dingo.model.rule.scibase.base_check_paper import check_title as _check_shared_title
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
 
 with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encoding="utf-8") as registry_file:
@@ -27,7 +27,7 @@ with (Path(__file__).with_name("assets") / "paper_file_types.json").open(encodin
 _MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
 # The field definitions also name html and ogg, which lack libmagic extension annotations.
 _FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
-_MISSING = object()
+_HAS_FULLTEXT = "access_xinghe_repository_has_fulltext"
 
 
 def _check_url(value: str) -> bool:
@@ -89,6 +89,12 @@ def check_abstract(abstract: Any, title: Any = None) -> ValidationResult:
     if isinstance(abstract, str) and abstract == "":
         return BaseFieldValidation._ok()
     return _check_shared_abstract(abstract, title)
+
+
+def check_title(title: Any) -> ValidationResult:
+    if isinstance(title, str) and title == "":
+        return BaseFieldValidation._ok()
+    return _check_shared_title(title)
 
 
 def check_author(author: Any) -> ValidationResult:
@@ -601,8 +607,26 @@ def check_access_xinghe_repository_origin_url(access_xinghe_repository_origin_ur
     return BaseFieldValidation._ok()
 
 
-def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: Any) -> ValidationResult:
+def check_access_xinghe_repository_has_fulltext(has_fulltext: Any) -> ValidationResult:
+    if has_fulltext is None:
+        return BaseFieldValidation._fail("null", "value is null")
+    if not isinstance(has_fulltext, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be a boolean")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_sha256(sha256: Any, has_fulltext: Any) -> ValidationResult:
+    if sha256 is not None and not isinstance(sha256, str):
+        return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    return _check_shared_sha256(sha256, has_fulltext, label_nulls=True)
+
+
+def check_access_xinghe_repository_page_cnt(
+    access_xinghe_repository_page_cnt: Any, has_fulltext: Any = None,
+) -> ValidationResult:
     if access_xinghe_repository_page_cnt is None:
+        if has_fulltext is True:
+            return BaseFieldValidation._fail("required", f"value is required when {_HAS_FULLTEXT}=true")
         return BaseFieldValidation._ok()
     if (
         not isinstance(access_xinghe_repository_page_cnt, int)
@@ -611,6 +635,18 @@ def check_access_xinghe_repository_page_cnt(access_xinghe_repository_page_cnt: A
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if access_xinghe_repository_page_cnt < 0:
         return BaseFieldValidation._fail("out_of_range", "page count must be non-negative")
+    return BaseFieldValidation._ok()
+
+
+def check_access_xinghe_repository_process_status(process_status: Any, has_fulltext: Any) -> ValidationResult:
+    if process_status is None:
+        if has_fulltext is True:
+            return BaseFieldValidation._fail("required", f"value is required when {_HAS_FULLTEXT}=true")
+        return BaseFieldValidation._ok()
+    if not isinstance(process_status, int) or isinstance(process_status, bool):
+        return BaseFieldValidation._fail("wrong_type", "value must be an integer")
+    if process_status not in (0, 1):
+        return BaseFieldValidation._fail("unsupported_value", "value must be 0 or 1")
     return BaseFieldValidation._ok()
 
 
@@ -630,7 +666,7 @@ def check_access_xinghe_repository_processed_path(
 
 def check_citation_count(citation_count: Any) -> ValidationResult:
     if citation_count is None:
-        return BaseFieldValidation._fail("null", "value is null")
+        return BaseFieldValidation._ok()
     if not isinstance(citation_count, int) or isinstance(citation_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if citation_count < 0:
@@ -747,8 +783,8 @@ def check_fwci(fwci: Any) -> ValidationResult:
 def check_identifiers(identifiers: Any) -> ValidationResult:
     if identifiers is None:
         return BaseFieldValidation._fail("null", "value is null")
-    if not isinstance(identifiers, dict):
-        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if not isinstance(identifiers, dict) or not identifiers:
+        return BaseFieldValidation._fail("wrong_type", "value must be a non-empty object")
     return BaseFieldValidation._ok()
 
 
@@ -809,17 +845,21 @@ def check_publication_publisher(publication_publisher: Any) -> ValidationResult:
     return BaseFieldValidation._ok()
 
 
-def check_publication_venue_type(publication_venue_type: Any) -> ValidationResult:
-    if publication_venue_type is None:
+def _check_publication_venue_string(value: Any) -> ValidationResult:
+    if value is None:
         return BaseFieldValidation._fail("null", "value is null")
-    if not isinstance(publication_venue_type, str):
+    if not isinstance(value, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
     return BaseFieldValidation._ok()
 
 
+def check_publication_venue_type(publication_venue_type: Any) -> ValidationResult:
+    return _check_publication_venue_string(publication_venue_type)
+
+
 def check_reference_count(reference_count: Any) -> ValidationResult:
     if reference_count is None:
-        return BaseFieldValidation._fail("null", "value is null")
+        return BaseFieldValidation._ok()
     if not isinstance(reference_count, int) or isinstance(reference_count, bool):
         return BaseFieldValidation._fail("wrong_type", "value must be an integer")
     if reference_count < 0:
@@ -853,20 +893,6 @@ def check_topics(topics: Any) -> ValidationResult:
     return BaseFieldValidation._ok()
 
 
-def check_track_id(track_id: Any) -> ValidationResult:
-    if track_id is None:
-        return BaseFieldValidation._fail("null", "value is null")
-    if not isinstance(track_id, str):
-        return BaseFieldValidation._fail("wrong_type", "value must be a string")
-    try:
-        version = UUID(track_id).version
-    except ValueError:
-        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
-    if version != 4:
-        return BaseFieldValidation._fail("invalid_format", "value must be a UUIDv4")
-    return BaseFieldValidation._ok()
-
-
 def check_type(paper_type: Any) -> ValidationResult:
     if paper_type is None:
         return BaseFieldValidation._fail("null", "value is null")
@@ -887,6 +913,8 @@ def check_unique_id(unique_id: Any) -> ValidationResult:
         return BaseFieldValidation._fail("null", "value is null")
     if not isinstance(unique_id, str):
         return BaseFieldValidation._fail("wrong_type", "value must be a string")
+    if not unique_id.strip():
+        return BaseFieldValidation._fail("empty", "value must be a non-empty string")
     return BaseFieldValidation._ok()
 
 
@@ -929,6 +957,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "publication_published_year": lambda record: check_publication_published_year(
             record.get("publication_published_year")
         ),
+        "publication_venue_name": lambda record: _check_publication_venue_string(record.get("publication_venue_name")),
         "publication_venue_issn": lambda record: check_publication_venue_issn(
             record.get("publication_venue_issn"), label_nulls=True,
         ),
@@ -949,14 +978,14 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "related_works": lambda record: check_related_works(record.get("related_works"), label_nulls=True),
         "citations": lambda record: check_citations(record.get("citations"), label_nulls=True),
         "cited_by_api_url": lambda record: check_cited_by_api_url(record.get("cited_by_api_url")),
+        _HAS_FULLTEXT: lambda record: check_access_xinghe_repository_has_fulltext(record.get(_HAS_FULLTEXT)),
         "access_xinghe_repository_sha256": lambda record: check_access_xinghe_repository_sha256(
             record.get("access_xinghe_repository_sha256"),
-            record.get("access_xinghe_repository_has_fulltext", _MISSING),
-            label_nulls=True,
+            record.get(_HAS_FULLTEXT, False),
         ),
         "access_xinghe_repository_origin_path": lambda record: check_access_xinghe_repository_origin_path(
             record.get("access_xinghe_repository_origin_path"),
-            record.get("access_xinghe_repository_has_fulltext", _MISSING),
+            record.get(_HAS_FULLTEXT, False),
             label_nulls=True,
         ),
         "access_xinghe_repository_model_name": lambda record: check_access_xinghe_repository_model_name(
@@ -980,11 +1009,11 @@ class RulePaperFieldValidation(BaseFieldValidation):
         ),
         "access_xinghe_repository_file_format": lambda record: check_access_xinghe_repository_file_format(
             record.get("access_xinghe_repository_file_format"),
-            record.get("access_xinghe_repository_has_fulltext"),
+            record.get(_HAS_FULLTEXT, False),
         ),
         "access_xinghe_repository_file_type": lambda record: check_access_xinghe_repository_file_type(
             record.get("access_xinghe_repository_file_type"),
-            record.get("access_xinghe_repository_has_fulltext"),
+            record.get(_HAS_FULLTEXT, False),
         ),
         "access_xinghe_repository_is_broken": lambda record: check_access_xinghe_repository_is_broken(
             record.get("access_xinghe_repository_is_broken"),
@@ -996,7 +1025,10 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("access_xinghe_repository_origin_url"),
         ),
         "access_xinghe_repository_page_cnt": lambda record: check_access_xinghe_repository_page_cnt(
-            record.get("access_xinghe_repository_page_cnt"),
+            record.get("access_xinghe_repository_page_cnt"), record.get(_HAS_FULLTEXT, False),
+        ),
+        "access_xinghe_repository_process_status": lambda record: check_access_xinghe_repository_process_status(
+            record.get("access_xinghe_repository_process_status"), record.get(_HAS_FULLTEXT, False),
         ),
         "access_xinghe_repository_processed_path": lambda record: check_access_xinghe_repository_processed_path(
             record.get("access_xinghe_repository_processed_path"), record.get("access_xinghe_repository_process_status"),
@@ -1025,7 +1057,6 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "reference_count": lambda record: check_reference_count(record.get("reference_count")),
         "s2fieldsofstudy": lambda record: check_s2fieldsofstudy(record.get("s2fieldsofstudy")),
         "topics": lambda record: check_topics(record.get("topics")),
-        "track_id": lambda record: check_track_id(record.get("track_id")),
         "type": lambda record: check_type(record.get("type")),
         "unique_id": lambda record: check_unique_id(record.get("unique_id")),
     }

@@ -79,6 +79,9 @@ def test_registered_rule_has_its_own_book_schema():
         ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, 1_700_000_000.0, "wrong_type"),
         (HAS_FULLTEXT, False, 0, "wrong_type"),
         (PROCESS_STATUS, None, True, "wrong_type"),
+        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", 42, "wrong_type"),
+        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", "", "invalid_format"),
+        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", "b3bca202-fd0f-19b1-9823-c5188119a367", "invalid_format"),
     ],
 )
 def test_book_field_validity(field, valid, invalid, label):

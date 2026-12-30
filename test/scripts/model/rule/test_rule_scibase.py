@@ -484,6 +484,33 @@ class TestRuleQuanliangFieldValidation:
             assert result.status is False
             assert result.label == ["QUALITY_GOOD"]
 
+    @pytest.mark.parametrize(
+        ("title", "garbled"),
+        [
+            ("EDUCAÇÃO E SAÚDE NO BRASIL", False),
+            ("L'Âge d'or du cinéma français", False),
+            ("XÃ HỘI HỌC VIỆT NAM", False),
+            ("CafÃ© culture in Vienna", True),
+            ("Rice growth at 25 Â°C", True),
+            ("Ã‰tude des populations", True),
+            ("GroÃŸe Netze in der Praxis", True),
+            ("Obras de GarcÃa Lorca", True),
+            ("VoilÃ une nouvelle étude", True),
+        ],
+    )
+    def test_encoding_error_spares_words_with_tilde_or_circumflex(self, title, garbled):
+        model = RuleQuanliangFieldValidation()
+        model.dynamic_config = model.dynamic_config.model_copy(deep=True)
+        model.dynamic_config.key_list = ["title", "abstract"]
+
+        result = model.eval(Data(title=title, abstract=f"{title}. This abstract is long enough."))
+
+        assert result.status is garbled
+        if garbled:
+            assert result.label == ["title.encoding_error", "abstract.encoding_error"]
+        else:
+            assert result.label == ["QUALITY_GOOD"]
+
     def test_abstract_quality_labels(self):
         cases = [
             (None, "Different title", ["abstract.null"]),

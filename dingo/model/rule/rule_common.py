@@ -389,8 +389,8 @@ class RuleContentNull(BaseRule):
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:
         res = EvalDetail(metric=cls.__name__)
-        count = len(input_data.content.strip())
-        if count == 0:
+        content = input_data.content
+        if content is None or len(content.strip()) == 0:
             res.status = True
             res.label = [f"{cls.metric_type}.{cls.__name__}"]
             res.reason = ["Content is empty."]

@@ -647,8 +647,8 @@
 | `wrong_type` | 字段类型错误 | 值须为对象或 `null`。 |
 | `missing_key` | 子键缺失 | 对象须包含 `value`、`is_in_top_1_percent` 和 `is_in_top_10_percent`。 |
 | `value.null` | 值为 null | `value` 为 `null`。 |
-| `value.wrong_type` | 百分位值类型错误 | `value` 须为 JSON 数值，接受以整数形式表示的边界值 `0` 和 `1`。布尔值和字符串触发此标签。 |
-| `value.out_of_range` | 百分位值超出范围 | `value` 须在 0 到 1 之间，含边界。 |
+| `value.wrong_type` | 百分位值类型错误 | `value` 须为整数、浮点数或数据库 `DECIMAL` 对应的 `decimal.Decimal`。布尔值和字符串触发此标签。 |
+| `value.out_of_range` | 百分位值超出范围 | `value` 须为 0 到 1 之间的有限数，含边界。 |
 | `is_in_top_1_percent.null` | 值为 null | `is_in_top_1_percent` 为 `null`。 |
 | `is_in_top_1_percent.wrong_type` | 前 1% 标记类型错误 | `is_in_top_1_percent` 须为布尔值。 |
 | `is_in_top_10_percent.null` | 值为 null | `is_in_top_10_percent` 为 `null`。 |

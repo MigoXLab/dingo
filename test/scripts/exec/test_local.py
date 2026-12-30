@@ -9,6 +9,7 @@ from dingo.exec import Executor, LocalExecutor
 from dingo.io import ResultInfo
 from dingo.io.output.eval_detail import EvalDetail, TokenUsage
 from dingo.model import Model
+from dingo.model.llm.llm_document_parsing_ocr import LLMMinerURecognizeQuality
 
 
 class TestLocal:
@@ -245,6 +246,22 @@ class TestLocal:
             "related_works.missing_field",
             "citations.missing_field",
         ]
+
+    def test_write_single_data_label_with_slash(self, tmp_path):
+        input_args = InputArgs(evaluator=[])
+        executor = LocalExecutor(input_args)
+        result = LLMMinerURecognizeQuality.process_response(
+            '{"errors": [{"error_category": "列表相关问题", "error_label": "列表项异常合并/粘连"}]}'
+        )
+        result_info = ResultInfo(
+            dingo_id="1", raw_data={"content": "test"}, eval_status=True, eval_details={"content": [result]}
+        )
+
+        executor.write_single_data(str(tmp_path), input_args, result_info)
+
+        assert result.label == ["列表相关问题.列表项异常合并/粘连"]
+        target = tmp_path / "content" / "列表相关问题" / "列表项异常合并_粘连.jsonl"
+        assert len(target.read_text(encoding="utf-8").splitlines()) == 1
 
     def test_write_single_data_limit_per_file(self, tmp_path):
         input_data = {

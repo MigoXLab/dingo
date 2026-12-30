@@ -2656,7 +2656,8 @@ class RulePIIDetection(BaseRule):
         # 遍历所有 PII 模式进行检测
         for pii_type, config in cls.PII_PATTERNS.items():
             pattern = config["pattern"]
-            matches = re.findall(pattern, content)
+            # findall would return the groups of a pattern instead of the whole match
+            matches = [m.group() for m in re.finditer(pattern, content)]
 
             for match in matches:
                 # 如果有自定义验证器，进行额外验证

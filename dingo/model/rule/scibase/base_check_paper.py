@@ -412,8 +412,11 @@ ORCID_URL_RE = re.compile(r"^https://orcid\.org/\d{4}-\d{4}-\d{4}-\d{3}[\dX]$")
 AUTHOR_ELLIPSIS_RE = re.compile(
     r"(?:\bet\s+al\.?(?:\s|$)|[\u4e00-\u9fff]\u7b49)$", re.IGNORECASE
 )
+# An uppercase "Y" is usually an initial, so it only counts between two full names.
+_NAME_WORD = r"[^\W\d_](?:[^\W\d_]|['\u2019-])+"
 AUTHOR_CONJUNCTION_RE = re.compile(
-    r"(?:\b(?:and(?:\s*/\s*or)?|et|und|y)\b|"
+    r"(?:\b(?:and(?:\s*/\s*or)?|et|und|(?-i:y))\b|"
+    rf"(?<![\w'\u2019-])(?:{_NAME_WORD}\s+){{2}}y(?:\s+{_NAME_WORD}){{2}}|"
     r"(?<=[^\W\d_])(?:\u548c|\u4e0e|\u53ca)(?=[^\W\d_])|\u3001)",
     re.IGNORECASE,
 )

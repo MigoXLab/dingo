@@ -4,6 +4,7 @@ from typing import Callable, Dict, List, Protocol, Union
 
 from dingo.config import InputArgs
 from dingo.data.converter.img_utils import find_s3_image
+from dingo.data.utils.sql_json import sql_json_default
 from dingo.io import Data
 
 
@@ -230,7 +231,7 @@ class PlainConverter(BaseConverter):
     def convertor(cls, input_args: InputArgs) -> Callable:
         def _convert(raw: Union[str, Dict]):
             if isinstance(raw, Dict):
-                raw = json.dumps(raw)
+                raw = json.dumps(raw, default=sql_json_default)
             # 去除字符串末尾的换行符
             if isinstance(raw, str):
                 raw = raw.rstrip('\n')

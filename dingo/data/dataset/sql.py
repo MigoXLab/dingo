@@ -1,14 +1,11 @@
 import json
-from base64 import b64encode
 from contextlib import closing
-from datetime import date, time, timedelta
-from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, Generator, Iterable, Optional, Union
-from uuid import UUID
 
 from dingo.data.dataset.base import Dataset
 from dingo.data.datasource.sql import SqlDataSource
+from dingo.data.utils.sql_json import sql_json_default
 from dingo.io import Data
 
 
@@ -101,7 +98,7 @@ class SqlDataset(Dataset):
                 with output_file, closing(self._ds) as rows:
                     for row in rows:
                         line = json.dumps(
-                            row, ensure_ascii=False, allow_nan=False, default=self._json_default
+                            row, ensure_ascii=False, allow_nan=False, default=sql_json_default
                         )
                         output_file.write(line + "\n")
             finally:
@@ -109,16 +106,6 @@ class SqlDataset(Dataset):
         except BaseException:
             export_path.unlink(missing_ok=True)
             raise
-
-    @staticmethod
-    def _json_default(value: Any) -> str:
-        if isinstance(value, (date, time)):
-            return value.isoformat()
-        if isinstance(value, (Decimal, timedelta, UUID)):
-            return str(value)
-        if isinstance(value, (bytes, bytearray, memoryview)):
-            return b64encode(value).decode("ascii")
-        raise TypeError(f"Cannot export SQL value of type {type(value).__name__} to JSONL")
 
     @property
     def ds(self):

@@ -462,6 +462,21 @@ def test_info_lists_skip_the_sql_export(tmp_path, raw):
     assert [record["content"] for record in good] == ["A sentence."]
 
 
+@pytest.mark.parametrize("export_jsonl", [False, True])
+def test_sql_binary_column_as_plaintext(tmp_path, export_jsonl):
+    input_args = InputArgs(
+        input_path="SELECT 1 AS id, X'80FF' AS file",
+        output_path=str(tmp_path),
+        dataset=DatasetArgs(
+            source="sql",
+            format="plaintext",
+            sql_config=DatasetSqlArgs(dialect="sqlite", database=":memory:", export_jsonl=export_jsonl),
+        ),
+    )
+    dataset = SqlDataset(source=SqlDataSource(input_args=input_args))
+    assert [data.content for data in dataset.get_data()] == ['{"id": 1, "file": "gP8="}']
+
+
 def test_sql_export_failure_removes_incomplete_file(tmp_path):
     input_args = InputArgs(
         input_path="SELECT 1 AS value UNION ALL SELECT 1e999",

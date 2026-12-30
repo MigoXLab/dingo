@@ -1502,7 +1502,9 @@ def _parse_text_tool_calls(text):
         try:
             obj = json.loads(body)
         except ValueError:
-            malformed += 1
+            # A wrapped <function=...> call was already added by the loop above
+            if not (_XML_CALL.fullmatch(body) and body.count("<function=") == body.count("</function>") == 1):
+                malformed += 1
             continue
         if not isinstance(obj, dict) or not obj.get("name"):
             malformed += 1
@@ -1523,10 +1525,11 @@ class RuleAgentTextToolCallValidity(BaseRule):
 
     ``content`` must be a JSON string ``{"messages": [...], "tools": [...]}``
     where assistant messages encode tool calls as plain text rather than the
-    structured ``tool_calls`` field. Two text formats are supported:
+    structured ``tool_calls`` field. Three text formats are supported:
 
     - ``<function=NAME><parameter=ARG>value</parameter></function>``
     - ``<tool_call>{"name": "...", "arguments": {...}}</tool_call>``
+    - ``<tool_call><function=NAME>...</function></tool_call>``
 
     Flags calls to undefined tools, arguments not declared in the tool schema,
     missing required arguments, and malformed call blocks.

@@ -589,6 +589,21 @@ class TestRuleAgentTextToolCallValidity:
         call = '<tool_call>\n{"name": "get_weather", "arguments": {"city": "Paris"}}\n</tool_call>'
         assert RuleAgentTextToolCallValidity.eval(_traj([call], _TOOLS)).status is False
 
+    def test_valid_xml_call_inside_tool_call_tag_passes(self):
+        call = "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>"
+        assert RuleAgentTextToolCallValidity.eval(_traj([call], _TOOLS)).status is False
+
+    @pytest.mark.parametrize("rest", [
+        "",
+        "<function=get_weather><parameter=city>Rome</parameter></function>",
+        "</parameter></function></function>",
+    ])
+    def test_broken_xml_call_inside_tool_call_tag_is_malformed(self, rest):
+        call = f"<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n{rest}</tool_call>"
+        res = RuleAgentTextToolCallValidity.eval(_traj([call], _TOOLS))
+        assert res.status is True
+        assert "malformed" in res.reason[0]
+
     def test_openai_style_tool_definition(self):
         tools = [{"type": "function", "function": _TOOLS[0]}]
         call = '<tool_call>{"name": "get_weather", "arguments": "{\\"city\\": \\"Paris\\"}"}</tool_call>'

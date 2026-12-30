@@ -436,6 +436,32 @@ def test_sql_export_can_run_without_saving_evaluation_results(tmp_path, export_j
         assert not output_path.exists()
 
 
+@pytest.mark.parametrize("raw", [False, True])
+def test_info_lists_skip_the_sql_export(tmp_path, raw):
+    output_path = tmp_path / "output"
+    input_args = InputArgs(
+        input_path="SELECT 'short:' AS content UNION ALL SELECT 'A sentence.'",
+        output_path=str(output_path),
+        dataset=DatasetArgs(
+            source="sql",
+            format="jsonl",
+            sql_config=DatasetSqlArgs(dialect="sqlite", database=":memory:", export_jsonl=True),
+        ),
+        executor={"result_save": {"raw": raw, "good": True}},
+        evaluator=[{"fields": {"content": "content"}, "evals": [{"name": "RuleColonEnd"}]}],
+    )
+    executor = LocalExecutor(input_args)
+    executor.execute()
+
+    assert (output_path / "sql_export.jsonl").is_file()
+    bad = executor.get_bad_info_list()
+    good = executor.get_good_info_list()
+    if not raw:
+        bad, good = ([record["raw_data"] for record in records] for records in (bad, good))
+    assert [record["content"] for record in bad] == ["short:"]
+    assert [record["content"] for record in good] == ["A sentence."]
+
+
 def test_sql_export_failure_removes_incomplete_file(tmp_path):
     input_args = InputArgs(
         input_path="SELECT 1 AS value UNION ALL SELECT 1e999",

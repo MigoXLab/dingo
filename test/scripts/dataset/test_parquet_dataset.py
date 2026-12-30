@@ -7,6 +7,8 @@ Parquet Dataset 测试文件
 import json
 import os
 import tempfile
+from datetime import date, datetime
+from decimal import Decimal
 
 from dingo.config import DatasetArgs, DatasetParquetArgs, InputArgs
 from dingo.data.dataset.local import LocalDataset
@@ -380,6 +382,44 @@ def test_parquet_special_types():
         if os.path.exists(temp_dir):
             shutil.rmtree(temp_dir)
             print(f"\n✓ 清理临时文件: {temp_dir}")
+
+
+def test_parquet_nested_values(tmp_path):
+    """List and struct values are converted like top-level ones"""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    path = tmp_path / "nested.parquet"
+    png = b"\x89PNG"
+    row = {
+        "image": {"bytes": png, "path": None},
+        "chunks": [b"hello", png],
+        "events": [{"at": datetime(2024, 1, 2, 3, 4, 5), "price": Decimal("1.50")}],
+        "days": [date(2024, 1, 2)],
+        "raw": png,
+        "day": date(2024, 1, 2),
+        "text": "sample",
+    }
+    pq.write_table(pa.Table.from_pylist([row]), path)
+
+    input_args = InputArgs(
+        input_path=str(path),
+        output_path=str(tmp_path / "output"),
+        dataset=DatasetArgs(source="local", format="parquet"),
+        evaluator=[],
+    )
+    records = list(LocalDataset(source=LocalDataSource(input_args=input_args)).get_data())
+
+    assert len(records) == 1
+    assert {key: getattr(records[0], key) for key in row} == {
+        "image": {"bytes": str(png), "path": None},
+        "chunks": ["hello", str(png)],
+        "events": [{"at": "2024-01-02 03:04:05", "price": "1.50"}],
+        "days": ["2024-01-02"],
+        "raw": str(png),
+        "day": "2024-01-02",
+        "text": "sample",
+    }
 
 
 def test_stream_large_parquet():

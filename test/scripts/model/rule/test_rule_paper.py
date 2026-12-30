@@ -35,7 +35,8 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert excluded_paper_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
         "check_abstract", "check_access_is_oa", "check_access_oa_status", "check_access_oa_url",
-        "check_access_xinghe_repository_sha256", "check_author", "check_doi", "check_locations",
+        "check_access_xinghe_repository_sha256", "check_author", "check_best_oa_location",
+        "check_cited_by_api_url", "check_doi", "check_locations", "check_primary_location",
         "check_publication_venue_name_unified", "check_title",
     }
     for module in (rule_paper, rule_quanliang):
@@ -101,6 +102,17 @@ def test_paper_text_fields_use_empty_string_for_empty_value(field, value, error)
     assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
 
 
+@pytest.mark.parametrize("metadata", [{}, {"metadata_type": None}, {"metadata_type": "unknown"}, {"metadata_type": []}])
+@pytest.mark.parametrize("doi, label", [
+    (123, "doi.wrong_type"), ("bad-doi", "doi.format_invalid"), ("10.1016/example", "QUALITY_GOOD"),
+])
+def test_paper_doi_checks_value_without_metadata_type(metadata, doi, label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["doi"]})
+
+    assert model.eval(Data(doi=doi, **metadata)).label == [label]
+
+
 def test_paper_labels_null_for_all_nonnullable_fields():
     nullable_fields = {
         "access_xinghe_repository_content_length",
@@ -162,6 +174,41 @@ def test_paper_location_source_accepts_null_or_object(field, source, error):
     assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
 
 
+@pytest.mark.parametrize("field", ["primary_location", "best_oa_location"])
+@pytest.mark.parametrize("path, value, expected_type", [
+    ("pdf_url", 123, "a string"),
+    ("provenance", [], "a string"),
+    ("is_oa", [], "a boolean"),
+    ("is_accepted", 2, "a boolean"),
+    ("source.publisher", False, "a string"),
+    ("source.is_in_doaj", "true", "a boolean"),
+    ("source.issn", ["1234-5678", 1], "a list of strings"),
+])
+def test_paper_checks_location_child_value_types(field, path, value, expected_type):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    location = dict.fromkeys((
+        "id", "landing_page_url", "pdf_url", "is_oa", "is_published", "raw_source_name",
+        "raw_type", "provenance", "license", "license_id", "version", "is_accepted",
+    ))
+    location.update(is_oa=0, is_published=True, is_accepted=1, source=dict.fromkeys((
+        "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
+        "host_organization", "host_organization_name", "host_organization_lineage",
+        "host_organization_lineage_names", "type",
+    )))
+    location["source"].update(is_oa=1, issn=["1234-5678"])
+    assert model.eval(Data(**{field: location})).label == ["QUALITY_GOOD"]
+    if path.startswith("source."):
+        location["source"][path.removeprefix("source.")] = value
+    else:
+        location[path] = value
+
+    result = model.eval(Data(**{field: location}))
+
+    assert result.label == [f"{field}.wrong_type"]
+    assert result.reason == [f"{field}: {path} must be {expected_type}"]
+
+
 @pytest.mark.parametrize("field", ["access_xinghe_repository_sha256", "access_xinghe_repository_origin_path"])
 def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     model = rule_paper.RulePaperFieldValidation()
@@ -180,6 +227,17 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_content_type", "Application/PDF", None),
     ("access_xinghe_repository_content_type", "application/unsupported-example", "unsupported_value"),
     ("access_xinghe_repository_content_type", "", None),
+    ("access_xinghe_repository_content_type", "audio/vnd.wave", None),
+    ("access_xinghe_repository_content_type", "audio/wav", None),
+    ("access_xinghe_repository_content_type", "audio/wave", None),
+    ("access_xinghe_repository_content_type", "audio/x-aiff", None),
+    ("access_xinghe_repository_content_type", "audio/x-pn-wav", None),
+    ("access_xinghe_repository_content_type", "audio/x-wav", None),
+    ("cited_by_api_url", "", None),
+    ("cited_by_api_url", "https://example.org/works?q=foo%20bar", None),
+    ("cited_by_api_url", "http://a b", "invalid_url"),
+    ("cited_by_api_url", "https://example.org/works?q=foo bar", "invalid_url"),
+    ("cited_by_api_url", "https://example.org/works\t", "invalid_url"),
     ("access_xinghe_repository_file_format", "docx", None),
     ("access_xinghe_repository_file_format", "ogg", None),
     ("access_xinghe_repository_file_format", "html", None),

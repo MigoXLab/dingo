@@ -112,6 +112,8 @@
 
 ## doi
 
+论文 DOI 独立校验，`metadata_type` 不参与判定。允许以 `""` 表示没有 DOI。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `doi` 字段。 |
@@ -502,7 +504,7 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `cited_by_api_url` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_url` | URL 不合法 | 若URL 格式错误，则标记。 |
+| `invalid_url` | URL 不合法 | 非空字符串须为 HTTP(S) URL，且不能含未转义的空格、制表符或其他空白字符。 |
 
 ## access_xinghe_repository_has_fulltext
 
@@ -555,19 +557,23 @@
 
 ## primary_location
 
+两个位置对象的子字段允许为 `null`。非空的 `is_oa`、`is_published` 和 `is_accepted` 须为布尔值，兼容 SQL 返回的整数 `0`、`1`。除 `source` 对象外，其余非空子字段须为字符串。`source` 中的 `is_oa`、`is_in_doaj`、`is_core` 使用相同布尔规则，`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 须为字符串数组，其余已定义的非空子字段须为字符串。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `primary_location` 字段。 |
-| `wrong_type` | 字段类型错误 | `primary_location` 和 `source` 均允许 `null`，非 `null` 值须为对象。 |
+| `wrong_type` | 字段类型错误 | 位置对象、`source` 或其子字段类型不符合要求。原因标明出错的字段路径。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空位置对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。其 `source` 对象还须包含：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`、`type`。允许额外 key。 |
 
 ## best_oa_location
 
+子字段值使用与 `primary_location` 相同的类型规则。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `best_oa_location` 字段。 |
-| `wrong_type` | 字段类型错误 | `best_oa_location` 和 `source` 均允许 `null`，非 `null` 值须为对象。 |
+| `wrong_type` | 字段类型错误 | 位置对象、`source` 或其子字段类型不符合要求。原因标明出错的字段路径。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。允许额外 key。 |
 
@@ -580,6 +586,8 @@
 | `out_of_range` | 长度超出范围 | 文件长度小于 0。 |
 
 ## access_xinghe_repository_content_type
+
+接受 `audio/vnd.wave`、`audio/wav`、`audio/wave`、`audio/x-aiff`、`audio/x-pn-wav` 和 `audio/x-wav` 六种音频别名。
 
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|

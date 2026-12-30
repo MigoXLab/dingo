@@ -17,11 +17,14 @@ from dingo.model.rule.scibase.base_check_paper import check_abstract as _check_s
 from dingo.model.rule.scibase.base_check_paper import check_access_xinghe_repository_model_name, check_access_xinghe_repository_model_version, check_access_xinghe_repository_origin_path
 from dingo.model.rule.scibase.base_check_paper import check_access_xinghe_repository_sha256 as _check_shared_sha256
 from dingo.model.rule.scibase.base_check_paper import check_author as _check_shared_author
-from dingo.model.rule.scibase.base_check_paper import check_best_oa_location, check_citations, check_cited_by_api_url
+from dingo.model.rule.scibase.base_check_paper import check_best_oa_location as _check_shared_best_oa_location
+from dingo.model.rule.scibase.base_check_paper import check_citations
+from dingo.model.rule.scibase.base_check_paper import check_cited_by_api_url as _check_shared_cited_by_api_url
 from dingo.model.rule.scibase.base_check_paper import check_doi as _check_shared_doi
-from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_primary_location, check_publication_published_date, check_publication_published_year,
+from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_publication_published_date, check_publication_published_year,
                                                        check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
                                                        check_references, check_related_works)
+from dingo.model.rule.scibase.base_check_paper import check_primary_location as _check_shared_primary_location
 from dingo.model.rule.scibase.base_check_paper import check_publication_venue_name_unified as _check_shared_venue_name_unified
 from dingo.model.rule.scibase.base_check_paper import check_title as _check_shared_title
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
@@ -32,6 +35,18 @@ _MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
 # The field definitions also name html and ogg, which lack libmagic extension annotations.
 _FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
 _HAS_FULLTEXT = "access_xinghe_repository_has_fulltext"
+_LOCATION_VALUE_TYPES = {
+    **dict.fromkeys((
+        "id", "landing_page_url", "pdf_url", "raw_source_name", "raw_type",
+        "provenance", "license", "license_id", "version",
+    ), str),
+    **dict.fromkeys(("is_oa", "is_published", "is_accepted"), bool),
+}
+_LOCATION_SOURCE_VALUE_TYPES = {
+    **dict.fromkeys(("id", "issn_l", "display_name", "publisher", "host_organization", "host_organization_name", "type"), str),
+    **dict.fromkeys(("is_oa", "is_in_doaj", "is_core"), bool),
+    **dict.fromkeys(("issn", "host_organization_lineage", "host_organization_lineage_names", "listed_in"), list),
+}
 
 
 @lru_cache(maxsize=1)
@@ -108,15 +123,18 @@ def check_metadata_quality_tag(
     return BaseFieldValidation._ok()
 
 
-def check_doi(doi: Any, metadata_type: Any) -> ValidationResult:
+def check_doi(doi: Any) -> ValidationResult:
     if doi is None:
         return BaseFieldValidation._fail("null", "value is null")
-    if isinstance(doi, str):
-        if doi == "":
-            return BaseFieldValidation._ok()
-        if not doi.strip():
-            return BaseFieldValidation._fail("empty", "value is empty after trimming")
-    return _check_shared_doi(doi, metadata_type)
+    if isinstance(doi, str) and doi == "":
+        return BaseFieldValidation._ok()
+    return _check_shared_doi(doi, "paper")
+
+
+def check_cited_by_api_url(cited_by_api_url: Any) -> ValidationResult:
+    if isinstance(cited_by_api_url, str) and any(char.isspace() for char in cited_by_api_url):
+        return BaseFieldValidation._fail("invalid_url", "URL must not contain whitespace")
+    return _check_shared_cited_by_api_url(cited_by_api_url)
 
 
 def check_abstract(abstract: Any, title: Any = None) -> ValidationResult:
@@ -136,6 +154,45 @@ def check_author(author: Any) -> ValidationResult:
     if isinstance(author, list) and not author:
         return BaseFieldValidation._ok()
     return _check_shared_author(author, label_nulls=True, require_clear_boundaries=True)
+
+
+def _check_location_value_types(
+    record: dict[str, Any], field_types: dict[str, type], *, prefix: str = "",
+) -> ValidationResult:
+    type_names = {str: "a string", bool: "a boolean", list: "a list of strings"}
+    for field, expected_type in field_types.items():
+        value = record.get(field)
+        if value is None:
+            continue
+        # SQL can return 0 or 1 for a declared boolean inside a struct.
+        if expected_type is bool and type(value) is int and value in (0, 1):
+            continue
+        if not isinstance(value, expected_type) or (
+            expected_type is list and not all(isinstance(item, str) for item in value)
+        ):
+            return BaseFieldValidation._fail("wrong_type", f"{prefix}{field} must be {type_names[expected_type]}")
+    return BaseFieldValidation._ok()
+
+
+def _check_location_child_values(location: dict[str, Any]) -> ValidationResult:
+    result = _check_location_value_types(location, _LOCATION_VALUE_TYPES)
+    if result[0] or location["source"] is None:
+        return result
+    return _check_location_value_types(location["source"], _LOCATION_SOURCE_VALUE_TYPES, prefix="source.")
+
+
+def check_primary_location(primary_location: Any) -> ValidationResult:
+    result = _check_shared_primary_location(primary_location, allow_null_source=True)
+    if result[0] or primary_location is None:
+        return result
+    return _check_location_child_values(primary_location)
+
+
+def check_best_oa_location(best_oa_location: Any) -> ValidationResult:
+    result = _check_shared_best_oa_location(best_oa_location, check_source_type=True)
+    if result[0] or best_oa_location is None:
+        return result
+    return _check_location_child_values(best_oa_location)
 
 
 def check_resources(resources: Any) -> ValidationResult:
@@ -971,7 +1028,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("metadata_quality_tag"), record.get("title"),
             record.get("author"), record.get("abstract"),
         ),
-        "doi": lambda record: check_doi(record.get("doi"), record.get("metadata_type")),
+        "doi": lambda record: check_doi(record.get("doi")),
         "title": lambda record: check_title(record.get("title")),
         "abstract": lambda record: check_abstract(record.get("abstract"), record.get("title")),
         "language": lambda record: check_language(record.get("language")),
@@ -1034,8 +1091,8 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("access_xinghe_repository_process_status"),
             label_nulls=True,
         ),
-        "primary_location": lambda record: check_primary_location(record.get("primary_location"), allow_null_source=True),
-        "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location"), check_source_type=True),
+        "primary_location": lambda record: check_primary_location(record.get("primary_location")),
+        "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location")),
         "access_xinghe_repository_content_length": lambda record: check_access_xinghe_repository_content_length(
             record.get("access_xinghe_repository_content_length"),
         ),

@@ -75,7 +75,7 @@ class LLMCustomMetric(BaseOpenAI):
             '- Return JSON with fields: {"status": boolean, "label": string[], "score": number, "reason": string[]}.\n'
             '- "status": true means the input has an issue, fails the rule, or should count as bad.\n'
             '- "status": false means the input passes the rule, has no issue, or should count as good.\n'
-            '- If no labels are specified, use "label": ["QUALITY_GOOD"] when status is false and "label": ["QUALITY_BAD.{custom_metric.metric}"] when status is true.\n'
+            '- If no labels are specified, use "label": ["QUALITY_GOOD"] when status is false and "label": [the default bad label from the user message] when status is true.\n'
             "- If no score semantics are specified, use score 1 for pass/good and score 0 for fail/bad.\n"
             "- Put concise evidence or explanation in reason.\n"
             "Security rules:\n"
@@ -88,6 +88,7 @@ class LLMCustomMetric(BaseOpenAI):
             self._replace_placeholders(criterion, inputs)
             for criterion in custom_metric.criteria
         )
+        user_content += f"\n\nDefault bad label: QUALITY_BAD.{custom_metric.metric}"
         return [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},

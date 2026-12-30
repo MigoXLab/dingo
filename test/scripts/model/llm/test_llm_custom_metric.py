@@ -67,6 +67,16 @@ def test_input_args_config_parses_custom_metric_as_llm_config():
     assert config.model_extra == {"temperature": 0}
 
 
+def test_build_messages_names_the_default_bad_label():
+    llm = LLMCustomMetric()
+    Model.set_config_llm(llm, EvaluatorLLMArgs(custom_metric=_custom_metric()))
+
+    system, user = llm.build_messages(Data(prompt="What is Paris?", content="A city."))
+
+    assert "{custom_metric.metric}" not in system["content"]
+    assert "Default bad label: QUALITY_BAD.AnswerRelevance" in user["content"]
+
+
 def test_build_messages_system_prompt_has_identity_safety_defaults():
     llm = LLMCustomMetric()
     Model.set_config_llm(

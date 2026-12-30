@@ -315,6 +315,10 @@ def prepare_llm_configuration(evaluation_type: str, eval_group_name: str, kwargs
     if evaluation_type != "llm":
         return kwargs
 
+    # A file path or a JSON string has to be loaded before anything is merged into it
+    if isinstance(kwargs.get("custom_config"), str):
+        kwargs["custom_config"] = load_custom_config(kwargs["custom_config"]) or {}
+
     # Get LLM config from environment
     llm_config = get_llm_config_from_env(eval_group_name)
     if llm_config:

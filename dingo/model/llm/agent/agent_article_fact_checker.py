@@ -1027,7 +1027,8 @@ class ArticleFactChecker(BaseAgent):
                 )
 
                 log.debug(f"Verified {claim_id}: success={agent_result.get('success')}")
-                return {"claim": claim, "agent_result": agent_result, "success": True}
+                # AgentWrapper returns a failed call as a result with success=False.
+                return {"claim": claim, "agent_result": agent_result, "success": agent_result.get('success', True)}
 
             except Exception as e:
                 log.error(f"Failed to verify {claim_id}: {e}")

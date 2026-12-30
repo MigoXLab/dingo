@@ -9,6 +9,8 @@
 5. to_dict() 输出格式
 """
 
+import statistics
+
 import pytest
 
 from dingo.config import InputArgs
@@ -149,7 +151,40 @@ class TestSummaryModel:
         assert "field1" in summary.metrics_score_stats
         assert "TestMetric1" in summary.metrics_score_stats["field1"]
         assert summary.metrics_score_stats["field1"]["TestMetric1"]["score_count"] == 3
-        assert len(summary.metrics_score_stats["field1"]["TestMetric1"]["scores"]) == 3
+        assert summary.metrics_score_stats["field1"]["TestMetric1"]["score_min"] == 7.5
+        assert summary.metrics_score_stats["field1"]["TestMetric1"]["score_max"] == 9.0
+
+    def test_metric_score_stats_do_not_grow_with_the_scores(self):
+        """The summary is copied after every batch, so it must not hold every score"""
+        summary = SummaryModel()
+        summary.add_metric_score("field1", "TestMetric", 1.0)
+        size = len(str(summary.metrics_score_stats))
+        for _ in range(1000):
+            summary.add_metric_score("field1", "TestMetric", 1.0)
+
+        assert summary.metrics_score_stats["field1"]["TestMetric"]["score_count"] == 1001
+        assert len(str(summary.metrics_score_stats)) < size + 20
+
+    @pytest.mark.parametrize("scores", [
+        [9.0, 8.0, 1.0, 10.0, 0.0, 3.0],
+        [0.0, 0.0, 0.0],
+        [-2.5, 4.0, -7.25],
+        # A large offset with a small spread, where a plain sum of squares loses the spread
+        [1e9 + 4, 1e9 + 7, 1e9 + 13, 1e9 + 16],
+    ])
+    def test_metric_score_stats_match_the_statistics_module(self, scores):
+        summary = SummaryModel()
+        for score in scores:
+            summary.add_metric_score("field1", "TestMetric", score)
+        summary.calculate_metrics_score_averages()
+
+        assert summary.metrics_score_stats["field1"]["TestMetric"] == {
+            "score_average": round(statistics.mean(scores), 2),
+            "score_count": len(scores),
+            "score_min": min(scores),
+            "score_max": max(scores),
+            "score_std_dev": round(statistics.pstdev(scores), 2),
+        }
 
     def test_add_metric_score_multiple_metrics(self):
         """测试添加多个指标的分数"""
@@ -193,8 +228,9 @@ class TestSummaryModel:
         assert stats["score_count"] == 3
         assert "score_std_dev" in stats
         assert stats["score_std_dev"] > 0
-        # 验证 scores 列表已被删除
-        assert "scores" not in stats
+        # 验证中间累计值已被删除
+        assert "score_sum" not in stats
+        assert "squared_deviations" not in stats
 
     def test_calculate_metrics_score_averages_single_score(self):
         """测试只有一个分数时的统计（不应该有 score_std_dev）"""

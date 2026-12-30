@@ -2471,10 +2471,13 @@ class RulePIIDetection(BaseRule):
     }
 
     # PII 检测模式配置（按严重程度排序）
+    # Letters of other scripts are word characters too, so there is no \b in "手机13812345678".
+    # ID cards, phones and emails are matched there as well. The other patterns keep \b, since
+    # text like "批号E20240101" or "第3.2.1.1节" would match them.
     PII_PATTERNS = {
         # 1. 中国身份证号（18位）- 高风险
         "cn_id_card": {
-            "pattern": r"\b[1-9]\d{5}(18|19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[0-9Xx]\b",
+            "pattern": r"(?<![A-Za-z_\d])[1-9]\d{5}(18|19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[0-9Xx](?![A-Za-z_\d])",
             "description": "Chinese ID Card",
             "description_zh": "中国身份证号",
             "severity": "high"
@@ -2491,7 +2494,7 @@ class RulePIIDetection(BaseRule):
 
         # 3. 中国手机号（11位）- 中风险
         "cn_phone": {
-            "pattern": r"\b1[3-9]\d{9}\b",
+            "pattern": r"(?<![A-Za-z_\d])1[3-9]\d{9}(?![A-Za-z_\d])",
             "description": "Chinese Mobile Phone",
             "description_zh": "中国手机号",
             "severity": "medium"
@@ -2499,7 +2502,7 @@ class RulePIIDetection(BaseRule):
 
         # 4. 电子邮件 - 中风险
         "email": {
-            "pattern": r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b",
+            "pattern": r"(?:\b|(?<=[^\x00-\x7F\d]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}(?:\b|(?=[^\x00-\x7F\d]))",
             "description": "Email Address",
             "description_zh": "电子邮件",
             "severity": "medium"

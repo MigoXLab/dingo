@@ -26,7 +26,7 @@ class RuleResumeIDCard(BaseRule):
     }
 
     _required_fields = [RequiredField.CONTENT]
-    dynamic_config = EvaluatorRuleArgs(pattern=r'\b\d{17}[\dXx]\b')
+    dynamic_config = EvaluatorRuleArgs(pattern=r'(?<![A-Za-z_\d])\d{17}[\dXx](?![A-Za-z_\d])')
 
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:
@@ -95,7 +95,7 @@ class RuleResumeEmailMissing(BaseRule):
     }
 
     _required_fields = [RequiredField.CONTENT]
-    dynamic_config = EvaluatorRuleArgs(pattern=r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b')
+    dynamic_config = EvaluatorRuleArgs(pattern=r'(?:\b|(?<=[^\x00-\x7F\d]))[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}(?:\b|(?=[^\x00-\x7F\d]))')
 
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:

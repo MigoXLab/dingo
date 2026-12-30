@@ -184,8 +184,15 @@ TITLE_PLACEHOLDER_VALUES = {
     "[not available].", "not applicable", "missing", "missing title", "title missing",
     "without title", "tbd", "to be determined", "---", "--", "-", ".",
 }
+# What a UTF-8 continuation byte becomes when it is read as Latin-1 or Windows-1252
+_MOJIBAKE_TAIL = (
+    r"[\u0080-\u00BF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013\u2014"
+    r"\u2018-\u201A\u201C-\u201E\u2020-\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]"
+)
+# After a lowercase letter or a digit, "Ã" and "Â" are not valid text, whatever follows them
+_MOJIBAKE_PAIR = rf"[ÃÂ]{_MOJIBAKE_TAIL}|(?<=[a-z0-9\u00DF-\u00F6\u00F8-\u00FF])[ÃÂ]."
 TITLE_ENCODING_ERROR_RE = re.compile(
-    r"�|锟斤拷|烫烫烫|屯屯屯|Ã.|Â.|â€™|â€œ|â€|â€“|â€”|â€¦|ï»¿"
+    rf"�|锟斤拷|烫烫烫|屯屯屯|{_MOJIBAKE_PAIR}|â€™|â€œ|â€|â€“|â€”|â€¦|ï»¿"
 )
 TITLE_CONFERENCE_RE = re.compile(
     r"^(?:\[\s*)?(?:\d{4}[\s-]+)?ieee\b.*\b"
@@ -205,7 +212,7 @@ ABSTRACT_PLACEHOLDER_RE = re.compile(
     re.IGNORECASE,
 )
 ABSTRACT_ENCODING_ERROR_RE = re.compile(
-    r"�|锟斤拷|烫烫烫|屯屯屯|Ã.|Â.|â€™|â€œ|â€|â€“|â€”|â€¦|ï»¿"
+    rf"�|锟斤拷|烫烫烫|屯屯屯|{_MOJIBAKE_PAIR}|â€™|â€œ|â€|â€“|â€”|â€¦|ï»¿"
 )
 ABSTRACT_IDENTIFIER_RE = re.compile(
     r"(?:\d+|(?:doi\s*:\s*)?10\.\d{4,9}/\S+|"

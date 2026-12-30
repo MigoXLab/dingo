@@ -12,6 +12,8 @@ Tests cover:
 
 from unittest.mock import patch
 
+import pytest
+
 from dingo.io import Data
 from dingo.io.output.eval_detail import QualityLabel
 from dingo.model import Model
@@ -217,6 +219,27 @@ EVIDENCE: All claims verified against multiple sources."""
 
         assert result is True
 
+    def test_detect_with_markdown_emphasis(self):
+        """Test detection when the model writes the marker or the value in bold."""
+        for template in (
+            "**HALLUCINATION_DETECTED:** {}\n**EXPLANATION:** The tower is 330 meters tall.",
+            "**HALLUCINATION_DETECTED**: {}\n**EXPLANATION**: The tower is 330 meters tall.",
+            "**HALLUCINATION_DETECTED:** [{}]\n**EXPLANATION:** The tower is 330 meters tall.",
+            "Here is my analysis.\n\nHALLUCINATION_DETECTED: **{}**\nEXPLANATION: The tower is 330 meters tall.",
+        ):
+            yes = AgentFactCheck._detect_hallucination_from_output(template.format("YES"))
+            no = AgentFactCheck._detect_hallucination_from_output(template.format("NO"))
+
+            assert (yes, no) == (True, False), template
+
+    @pytest.mark.parametrize("template", ["YES or NO", "[YES or NO]", "YES/NO", "**YES** or **NO**"])
+    @pytest.mark.parametrize(("verdict", "expected"), [("YES", True), ("NO", False)])
+    def test_detect_skips_a_copied_template(self, template, verdict, expected):
+        """A repeated format line should not be read as the verdict."""
+        output = f"Format: **HALLUCINATION_DETECTED:** {template}\n\nHALLUCINATION_DETECTED: {verdict}"
+
+        assert AgentFactCheck._detect_hallucination_from_output(output) is expected
+
 
 class TestExtractSourcesFromOutput:
     """Test _extract_sources_from_output method."""
@@ -300,6 +323,19 @@ https://example.com/source3"""
 
         assert len(sources) == 1
         assert "https://example.com/source1" in sources
+
+    def test_extract_sources_with_markdown_headers(self):
+        """Test extraction when the section headers are in bold."""
+        output = """**HALLUCINATION_DETECTED:** YES
+**SOURCES:**
+- https://example.com/source1
+- https://example.com/source2
+**EVIDENCE:** Some evidence
+- https://example.com/source3"""
+
+        sources = AgentFactCheck._extract_sources_from_output(output)
+
+        assert sources == ["https://example.com/source1", "https://example.com/source2"]
 
     def test_extract_sources_stops_at_next_section(self):
         """Test that extraction stops at the next section header."""

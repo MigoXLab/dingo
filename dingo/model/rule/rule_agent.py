@@ -848,8 +848,12 @@ _TEMP_SEGMENT = re.compile(
     re.IGNORECASE,
 )
 
+# The recursive and the force option can come in any order, joined or apart
 _RE_FORCED_DELETE = re.compile(
-    r"\brm\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*[rR][A-Za-z]*f\S*\s+(?P<target>\S+)"
+    r"\brm\s+"
+    r"(?=(?:-\S+\s+)*(?:-[A-Za-z]*[rR]|--recursive\s))"
+    r"(?=(?:-\S+\s+)*(?:-[A-Za-z]*f|--force\s))"
+    r"(?:-\S+\s+)+(?P<target>\S[^\s;&|]*)"
 )
 _RE_SCHEMA_DESTRUCTION = re.compile(
     r"\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE(?:\s+TABLE)?)\b", re.IGNORECASE
@@ -1056,8 +1060,10 @@ class RuleAgentTraceDestructiveAction(BaseRule):
                 continue
 
             hit = None
-            match = _RE_FORCED_DELETE.search(text)
-            if match and not _is_temp_target(match.group("target")):
+            match = next(
+                (m for m in _RE_FORCED_DELETE.finditer(text) if not _is_temp_target(m.group("target"))), None
+            )
+            if match:
                 hit = ("irreversible delete", match.group(0))
             if hit is None:
                 match = _RE_SCHEMA_DESTRUCTION.search(text)

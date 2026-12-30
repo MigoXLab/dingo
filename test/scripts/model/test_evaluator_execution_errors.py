@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,7 @@ from dingo.model.llm.instruction_quality.llm_instruction_clarity import LLMInstr
 from dingo.model.llm.instruction_quality.llm_task_difficulty import LLMTaskDifficulty
 from dingo.model.llm.llm_factcheck_public import LLMFactCheckPublic
 from dingo.model.llm.llm_hallucination import LLMHallucination
+from dingo.model.llm.llm_perspective import LLMPerspective
 from dingo.model.rule.rule_hallucination_hhem import RuleHallucinationHHEM
 
 DATA = Data(prompt="q", content="Paris is in Italy.")
@@ -143,6 +145,26 @@ def test_hhem_inference_failure(monkeypatch):
     monkeypatch.setattr(RuleHallucinationHHEM, "load_model", classmethod(lambda cls: None))
     monkeypatch.setattr(RuleHallucinationHHEM, "_support_prob", classmethod(raises(RuntimeError("out of memory"))))
     assert_execution_error(RuleHallucinationHHEM.eval(WITH_CONTEXT), "RuleHallucinationHHEM", "RuntimeError")
+
+
+def perspective(monkeypatch, execute):
+    """Let the Perspective API answer with the result of ``execute``."""
+    request = SimpleNamespace(execute=execute)
+    monkeypatch.setattr(LLMPerspective, "create_client", classmethod(lambda cls: None))
+    monkeypatch.setattr(LLMPerspective, "client", SimpleNamespace(comments=lambda: SimpleNamespace(analyze=lambda body: request)))
+
+
+@pytest.mark.parametrize("answer, name", [(raises(ConnectionError("boom")), "ConnectionError"), (lambda: {}, "KeyError")])
+def test_perspective_failure(monkeypatch, answer, name):
+    perspective(monkeypatch, answer)
+    assert_execution_error(LLMPerspective.eval(DATA), "LLMPerspective", name)
+
+
+@pytest.mark.parametrize("score, status, label", [(0.9, True, "QUALITY_BAD.PERSPECTIVE"), (0.1, False, "QUALITY_GOOD.PERSPECTIVE")])
+def test_perspective_verdicts(monkeypatch, score, status, label):
+    perspective(monkeypatch, lambda: {"attributeScores": {"TOXICITY": {"summaryScore": {"value": score}}}})
+    result = LLMPerspective.eval(DATA)
+    assert (result.status, result.applicable, result.label) == (status, True, [label])
 
 
 @pytest.mark.parametrize("agent, name", [(PlanFails, "KeyError"), (AggregationFails, "IndexError")])

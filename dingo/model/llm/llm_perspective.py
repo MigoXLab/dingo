@@ -59,6 +59,7 @@ class LLMPerspective(BaseLLM):
 
         attempts = 0
         except_msg = ""
+        except_name = "Exception"
         while attempts < 3:
             try:
                 response = cls.client.comments().analyze(body=analyze_request).execute()
@@ -87,9 +88,12 @@ class LLMPerspective(BaseLLM):
                 attempts += 1
                 time.sleep(1)
                 except_msg = str(e)
+                except_name = e.__class__.__name__
 
         res = EvalDetail(metric=cls.__name__)
-        res.status = True
-        res.label = ["QUALITY_BAD.API_LOSS"]
+        res.status = False  # A failed call is not a quality issue, same as BaseOpenAI
+        res.applicable = False
+        res.not_applicable_kind = "execution_error"
+        res.label = [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{except_name}"]
         res.reason = [except_msg]
         return res

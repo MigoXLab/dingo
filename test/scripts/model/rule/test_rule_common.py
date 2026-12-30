@@ -314,10 +314,8 @@ class TestRulePIIDetection:
         assert res.status is True
         assert res.label == ["QUALITY_BAD_SECURITY.RulePIIDetection"]
         assert res.metric == "RulePIIDetection"
-        assert res.reason is not None
-        assert len(res.reason) > 0
         # 验证已脱敏
-        assert "110101********1234" in str(res.reason) or "***" in str(res.reason)
+        assert res.reason == ["High Risk PII: 中国身份证号(110101********1234)"]
 
     def test_chinese_phone(self):
         """测试中国手机号检测"""

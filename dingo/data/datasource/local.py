@@ -87,7 +87,7 @@ class LocalDataSource(DataSource):
     @staticmethod
     def _load_md_file(path: str) -> Dict[str, str]:
         try:
-            with open(path, "r", encoding="utf-8") as md_file:
+            with open(path, "r", encoding="utf-8-sig") as md_file:
                 return {
                     "id": os.path.basename(path),
                     "content": md_file.read(),
@@ -442,6 +442,8 @@ class LocalDataSource(DataSource):
         by_line = self.input_args.dataset.format not in ["json", "listjson", "mineru", "mineru_v2", "md"]
         # A blank line is an empty record in plaintext and an invalid_json finding in repository_code_jsonl
         keep_blank = self.input_args.dataset.format in ("plaintext", "repository_code_jsonl")
+        # utf-8-sig drops a leading BOM, which json.loads rejects. repository_code_jsonl reports it as invalid_json
+        encoding = "utf-8" if self.input_args.dataset.format == "repository_code_jsonl" else "utf-8-sig"
 
         for f in f_list:
             if self.input_args.dataset.format == "md":
@@ -478,7 +480,7 @@ class LocalDataSource(DataSource):
             # Check if file is gzipped
             elif f.endswith('.gz'):
                 try:
-                    with gzip.open(f, 'rt', encoding='utf-8') as _f:
+                    with gzip.open(f, 'rt', encoding=encoding) as _f:
                         if by_line:
                             # 使用流式读取，不使用 readlines()
                             for line in _f:
@@ -494,7 +496,7 @@ class LocalDataSource(DataSource):
             else:
                 # For regular files, try UTF-8 encoding
                 try:
-                    with open(f, "r", encoding="utf-8") as _f:
+                    with open(f, "r", encoding=encoding) as _f:
                         if by_line:
                             # 使用流式读取，不使用 readlines()
                             for line in _f:

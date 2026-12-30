@@ -9,6 +9,8 @@ import json
 import os
 import tempfile
 
+import pytest
+
 from dingo.config import DatasetArgs, DatasetCsvArgs, InputArgs
 from dingo.data.dataset.local import LocalDataset
 from dingo.data.datasource.local import LocalDataSource
@@ -508,6 +510,20 @@ def test_csv_special_characters():
         if os.path.exists(temp_dir):
             shutil.rmtree(temp_dir)
             print(f"\n✓ 清理临时文件: {temp_dir}")
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "UTF8", "utf_8"])
+@pytest.mark.parametrize("header", ["content,label", '"content",label'])
+def test_csv_bom_is_not_part_of_first_column_name(tmp_path, encoding, header):
+    csv_file = tmp_path / "bom.csv"
+    csv_file.write_text(f"{header}\nhello,good\n", encoding="utf-8-sig")
+    input_args = InputArgs(
+        input_path=str(csv_file),
+        dataset=DatasetArgs(source="local", format="csv", csv_config=DatasetCsvArgs(encoding=encoding)),
+    )
+    dataset = LocalDataset(source=LocalDataSource(input_args=input_args))
+
+    assert [data.to_dict() for data in dataset.get_data()] == [{"content": "hello", "label": "good"}]
 
 
 def test_stream_large_csv():

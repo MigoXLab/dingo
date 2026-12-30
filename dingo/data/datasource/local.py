@@ -261,6 +261,7 @@ class LocalDataSource(DataSource):
         Returns:
             Generator[str]: Each row as a JSON string with header keys.
         """
+        import codecs
         import csv
 
         # 获取 CSV 配置
@@ -271,8 +272,10 @@ class LocalDataSource(DataSource):
         quotechar = self.input_args.dataset.csv_config.quotechar
 
         try:
+            # utf-8-sig drops a leading BOM and reads a file without one as utf-8 does
+            open_encoding = 'utf-8-sig' if codecs.lookup(encoding).name == 'utf-8' else encoding
             # 尝试使用指定的编码打开文件
-            with open(path, 'r', encoding=encoding, newline='') as csvfile:
+            with open(path, 'r', encoding=open_encoding, newline='') as csvfile:
                 # 设置 CSV reader 参数
                 reader_kwargs = {
                     'dialect': dialect,

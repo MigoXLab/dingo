@@ -44,7 +44,11 @@ class LLMTextRepeat(BaseOpenAI):
             result.reason = [response_model.reason]
         else:
             result.status = True
-            result.label = [f"{response_model.type}.{response_model.name}"]
+            # The prompt does not ask for them, and the defaults are the words "Type" and "Name"
+            if {"type", "name"} <= response_model.model_fields_set:
+                result.label = [f"{response_model.type}.{response_model.name}"]
+            else:
+                result.label = [f"QUALITY_BAD.{cls.__name__}"]
             result.reason = [response_model.reason]
 
         return result

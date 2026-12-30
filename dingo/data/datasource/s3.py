@@ -79,6 +79,8 @@ class S3DataSource(DataSource):
         return self._load()
 
     def _load(self) -> Generator[str, None, None]:
+        # A blank line is an empty record in plaintext and an invalid_json finding in repository_code_jsonl
+        keep_blank = self.input_args.dataset.format in ("plaintext", "repository_code_jsonl")
         if self.path and not self.path.endswith("/"):
             keys = iter((self.path,))
         else:
@@ -89,7 +91,8 @@ class S3DataSource(DataSource):
             body = obj["Body"]
             try:
                 for line in body.iter_lines():
-                    yield line.decode("utf-8")
+                    if keep_blank or line.strip():
+                        yield line.decode("utf-8")
             finally:
                 body.close()
 

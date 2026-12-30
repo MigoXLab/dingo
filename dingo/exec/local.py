@@ -135,14 +135,9 @@ class LocalExecutor(ExecProto):
                         if field_key not in self.summary.type_count:
                             self.summary.type_count[field_key] = {}
 
-                        # 遍历 List[EvalDetail]，同时收集指标分数和标签
+                        # 遍历 List[EvalDetail]，收集标签
                         label_set = set()
                         for eval_detail in eval_detail_list:
-                            # 收集指标分数（按 field_key 分组）
-                            if eval_detail.score is not None and eval_detail.metric:
-                                self.summary.add_metric_score(field_key, eval_detail.metric, eval_detail.score)
-
-                            # 收集标签统计
                             label_list = eval_detail.label if eval_detail.label else []
                             for label in label_list:
                                 label_set.add(label)
@@ -151,6 +146,11 @@ class LocalExecutor(ExecProto):
                             self.summary.type_count[field_key].setdefault(label, 0)
                             self.summary.type_count[field_key][label] += 1
                         self.summary.add_label_sample(field_key, label_set)
+
+                    # 收集指标分数（按 field_key 分组）
+                    for field_key, eval_detail_list in result_info.score_details.items():
+                        for eval_detail in eval_detail_list:
+                            self.summary.add_metric_score(field_key, eval_detail.metric, eval_detail.score)
 
                     for field_key, eval_detail_list in result_info.token_usage_details.items():
                         for eval_detail in eval_detail_list:
@@ -252,6 +252,11 @@ class LocalExecutor(ExecProto):
         # Set result_info fields
         join_fields = ','.join(eval_fields.values()) if eval_fields else 'default'
         result_info.add_execution_errors(join_fields, eval_detail_list)
+        score_detail_list = [
+            mr for mr in eval_detail_list if mr.score is not None and mr.metric
+        ]
+        if score_detail_list:
+            result_info.score_details = {join_fields: score_detail_list}
         usage_detail_list = [mr for mr in eval_detail_list if mr.usage is not None]
         if usage_detail_list:
             result_info.token_usage_details = {join_fields: usage_detail_list}
@@ -297,6 +302,12 @@ class LocalExecutor(ExecProto):
                 # 第一层是字段名，如果不存在，则直接赋值
                 else:
                     existing_item.eval_details[key] = value
+
+            for key, value in new_item.score_details.items():
+                if key in existing_item.score_details:
+                    existing_item.score_details[key].extend(value)
+                else:
+                    existing_item.score_details[key] = value
 
             for key, value in new_item.token_usage_details.items():
                 if key in existing_item.token_usage_details:

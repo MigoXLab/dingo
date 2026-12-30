@@ -8,6 +8,8 @@ import json
 import os
 import tempfile
 
+import pytest
+
 from dingo.config import DatasetArgs, DatasetExcelArgs, InputArgs
 from dingo.data.dataset.local import LocalDataset
 from dingo.data.datasource.local import LocalDataSource
@@ -402,6 +404,24 @@ def test_xls_with_header():
         if os.path.exists(temp_dir):
             shutil.rmtree(temp_dir)
             print(f"\n✓ 清理临时文件: {temp_dir}")
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".xls"])
+def test_file_that_is_not_excel_is_reported(tmp_path, suffix):
+    """The error names the file when it can't be opened as a workbook"""
+    path = tmp_path / f"data{suffix}"
+    path.write_text("not an Excel file", encoding="utf-8")
+    input_args = InputArgs(
+        input_path=str(path),
+        output_path=str(tmp_path / "output"),
+        dataset=DatasetArgs(source="local", format="excel"),
+        evaluator=[],
+    )
+    dataset = LocalDataset(source=LocalDataSource(input_args=input_args))
+
+    with pytest.raises(RuntimeError, match=f"Failed to read {suffix} file") as error:
+        list(dataset.get_data())
+    assert str(path) in str(error.value)
 
 
 def test_stream_large_xlsx():

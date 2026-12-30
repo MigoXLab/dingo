@@ -117,6 +117,7 @@ class LocalDataSource(DataSource):
         except ImportError:
             raise RuntimeError("openpyxl is missing. Please install it using: pip install openpyxl")
 
+        wb = None
         try:
             # 使用只读模式加载工作簿，节省内存
             wb = load_workbook(filename=path, read_only=True, data_only=True)
@@ -354,6 +355,7 @@ class LocalDataSource(DataSource):
                 "Please install it using: pip install xlrd"
             )
 
+        wb = None
         try:
             # 打开工作簿
             wb = xlrd.open_workbook(path, on_demand=True)

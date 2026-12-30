@@ -526,6 +526,16 @@ def test_csv_bom_is_not_part_of_first_column_name(tmp_path, encoding, header):
     assert [data.to_dict() for data in dataset.get_data()] == [{"content": "hello", "label": "good"}]
 
 
+def test_csv_cell_over_default_field_size_limit(tmp_path):
+    text = "a" * 131073
+    csv_file = tmp_path / "long.csv"
+    csv_file.write_text(f"content,label\n{text},good\nshort,good\n", encoding="utf-8")
+    input_args = InputArgs(input_path=str(csv_file), dataset=DatasetArgs(source="local", format="csv"))
+    dataset = LocalDataset(source=LocalDataSource(input_args=input_args))
+
+    assert [data.content for data in dataset.get_data()] == [text, "short"]
+
+
 def test_stream_large_csv():
     """测试大文件的流式读取特性"""
     print("\n" + "=" * 60)

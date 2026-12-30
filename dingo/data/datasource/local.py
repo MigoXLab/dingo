@@ -271,6 +271,9 @@ class LocalDataSource(DataSource):
         delimiter = self.input_args.dataset.csv_config.delimiter
         quotechar = self.input_args.dataset.csv_config.quotechar
 
+        # csv rejects cells over 131072 characters by default, but documents can be longer
+        csv.field_size_limit(2 ** 31 - 1)
+
         try:
             # utf-8-sig drops a leading BOM and reads a file without one as utf-8 does
             open_encoding = 'utf-8-sig' if codecs.lookup(encoding).name == 'utf-8' else encoding

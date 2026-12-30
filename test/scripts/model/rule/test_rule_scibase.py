@@ -229,12 +229,18 @@ class TestRuleQuanliangFieldValidation:
             "John Smith, Mary Lee",
             "Smith, John, Lee, Mary",
             "张三 李四",
+            "Juan Pérez y María López",
+            "JUAN PEREZ Y MARIA LOPEZ",
+            "JUAN PEREZ-GARCIA Y MARIA LOPEZ",
         )
         for name in candidate_names:
             result = model.eval(Data(author=[{"name": name, "orcid": ""}]))
             assert "author.multiple_names" in result.label
 
-        non_candidate_names = ("John Smith", "Smith, John", "R&D", "AT&T Research")
+        non_candidate_names = (
+            "John Smith", "Smith, John", "R&D", "AT&T Research",
+            "Y. Zhang", "Zhang Y", "Chen, Y.-W.", "Jae Y. Kim", "JAE Y KIM",
+        )
         for name in non_candidate_names:
             result = model.eval(Data(author=[{"name": name, "orcid": ""}]))
             assert result.label == ["QUALITY_GOOD"]

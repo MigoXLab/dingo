@@ -310,6 +310,25 @@ class TestS3DataSource(unittest.TestCase):
             self.assertEqual(len(result), 3)
             self.assertEqual(result[0], "第一行文本")
 
+    def test_load_skips_blank_lines_in_json_lines_formats(self):
+        """JSON Lines 格式跳过空行，plaintext 保留空行。"""
+        lines = [b'{"content": "a"}', b"", b"  ", b'{"content": "b"}']
+        records = ['{"content": "a"}', '{"content": "b"}']
+        for data_format, expected in [
+            ("jsonl", records),
+            ("ms_swift", records),
+            ("plaintext", ['{"content": "a"}', "", "  ", '{"content": "b"}']),
+        ]:
+            with self.subTest(data_format=data_format):
+                config = json.loads(json.dumps(self.base_config))
+                config["dataset"]["format"] = data_format
+                mock_body = MagicMock()
+                mock_body.iter_lines.return_value = lines
+                self.mock_s3_client.get_object.return_value = {"Body": mock_body}
+                with patch('dingo.data.datasource.s3.boto3.client', return_value=self.mock_s3_client):
+                    datasource = S3DataSource(input_args=InputArgs(**config))
+                    self.assertEqual(list(datasource.load()), expected)
+
     def test_load_ms_swift_format(self):
         """测试从 S3 逐行读取并转换 ms-swift 轨迹"""
         config = json.loads(json.dumps(self.base_config))

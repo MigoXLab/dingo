@@ -437,6 +437,8 @@ class LocalDataSource(DataSource):
             self._find_all_files(self.path, f_list)
 
         by_line = self.input_args.dataset.format not in ["json", "listjson", "mineru", "mineru_v2", "md"]
+        # A blank line is an empty record in plaintext and an invalid_json finding in repository_code_jsonl
+        keep_blank = self.input_args.dataset.format in ("plaintext", "repository_code_jsonl")
 
         for f in f_list:
             if self.input_args.dataset.format == "md":
@@ -477,7 +479,8 @@ class LocalDataSource(DataSource):
                         if by_line:
                             # 使用流式读取，不使用 readlines()
                             for line in _f:
-                                yield line
+                                if keep_blank or line.strip():
+                                    yield line
                         else:
                             yield _f.read()
                 except Exception as gz_error:
@@ -492,7 +495,8 @@ class LocalDataSource(DataSource):
                         if by_line:
                             # 使用流式读取，不使用 readlines()
                             for line in _f:
-                                yield line
+                                if keep_blank or line.strip():
+                                    yield line
                         else:
                             yield _f.read()
                 except UnicodeDecodeError as decode_error:

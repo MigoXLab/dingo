@@ -2484,8 +2484,9 @@ class RulePIIDetection(BaseRule):
         },
 
         # 2. 信用卡号（13-19位，支持分隔符）- 高风险
+        # American Express (15 digits) and Diners Club (14 digits) print groups of 4-6-5 and 4-6-4.
         "credit_card": {
-            "pattern": r"\b\d{4}(?:[-\s]?\d{4}){2}[-\s]?\d{1,7}\b",
+            "pattern": r"\b(?:\d{4}(?:[-\s]?\d{4}){2}[-\s]?\d{1,7}|3[47]\d{2}[-\s]\d{6}[-\s]\d{5}|3[0689]\d{2}[-\s]\d{6}[-\s]\d{4})\b",
             "description": "Credit Card Number",
             "description_zh": "信用卡号",
             "severity": "high",

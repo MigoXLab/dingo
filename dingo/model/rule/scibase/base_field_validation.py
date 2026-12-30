@@ -43,12 +43,12 @@ class BaseFieldValidation(BaseRule):
         except (TypeError, ValueError, json.JSONDecodeError):
             cleaned = stripped.replace("\r", " ").replace("\n", " ").replace("\t", " ")
             cleaned = "".join(ch if ord(ch) >= 32 else " " for ch in cleaned)
-            invalid_escape_re = re.compile(r'\\(?!["\\/bfnrtu])')
-            for _ in range(10):
-                next_cleaned = invalid_escape_re.sub(r"\\\\", cleaned)
-                if next_cleaned == cleaned:
-                    break
-                cleaned = next_cleaned
+            # Skip valid escapes as a whole, so that only a stray backslash is doubled
+            cleaned = re.sub(
+                r'(\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))|\\',
+                lambda m: m.group(1) or r"\\",
+                cleaned,
+            )
             try:
                 return json.loads(cleaned)
             except (TypeError, ValueError, json.JSONDecodeError):

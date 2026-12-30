@@ -17,6 +17,7 @@ import os
 import re
 import uuid
 from datetime import datetime
+from statistics import fmean
 from typing import TYPE_CHECKING, Any
 
 from dingo.config.input_args import InputArgs, OpenEvalArgs
@@ -909,8 +910,8 @@ class RetrievalExecutor:
         return result_metrics
 
     def _extract_metrics(self, model_result) -> dict[str, float]:
-        """Extract metrics of interest from MTEB ModelResult."""
-        metrics: dict[str, float] = {}
+        """Average each metric over the MTEB split/subset entries that report it."""
+        metric_values: dict[str, list[float]] = {}
         for task_result in model_result.task_results:
             scores = task_result.scores
             if not scores:
@@ -919,8 +920,8 @@ class RetrievalExecutor:
                 for score_entry in split_scores:
                     for key in METRICS_OF_INTEREST:
                         if key in score_entry:
-                            metrics[key] = round(score_entry[key], 5)
-        return metrics
+                            metric_values.setdefault(key, []).append(score_entry[key])
+        return {key: round(fmean(values), 5) for key, values in metric_values.items()}
 
     @staticmethod
     def _compute_metrics_from_search_traces(

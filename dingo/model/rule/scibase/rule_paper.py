@@ -999,8 +999,8 @@ class RulePaperFieldValidation(BaseFieldValidation):
             record.get("access_xinghe_repository_process_status"),
             label_nulls=True,
         ),
-        "primary_location": lambda record: check_primary_location(record.get("primary_location"), label_nulls=True),
-        "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location")),
+        "primary_location": lambda record: check_primary_location(record.get("primary_location"), allow_null_source=True),
+        "best_oa_location": lambda record: check_best_oa_location(record.get("best_oa_location"), check_source_type=True),
         "access_xinghe_repository_content_length": lambda record: check_access_xinghe_repository_content_length(
             record.get("access_xinghe_repository_content_length"),
         ),

@@ -1323,7 +1323,7 @@ def check_locations(locations: Any) -> ValidationResult:
     return _ok()
 
 
-def check_primary_location(primary_location: Any, *, label_nulls: bool = False) -> ValidationResult:
+def check_primary_location(primary_location: Any, *, allow_null_source: bool = False) -> ValidationResult:
     if primary_location is None:
         return _ok()
     if not isinstance(primary_location, dict):
@@ -1338,8 +1338,8 @@ def check_primary_location(primary_location: Any, *, label_nulls: bool = False) 
         if key not in primary_location:
             return _fail("missing_key", f"missing key '{key}'")
     source = primary_location["source"]
-    if label_nulls and source is None:
-        return _fail("source.null", "source is null")
+    if allow_null_source and source is None:
+        return _ok()
     if not isinstance(source, dict):
         return _fail("wrong_type", "source must be an object")
     for key in (
@@ -1352,7 +1352,7 @@ def check_primary_location(primary_location: Any, *, label_nulls: bool = False) 
     return _ok()
 
 
-def check_best_oa_location(best_oa_location: Any) -> ValidationResult:
+def check_best_oa_location(best_oa_location: Any, *, check_source_type: bool = False) -> ValidationResult:
     if best_oa_location is None:
         return _ok()
     if not isinstance(best_oa_location, dict):
@@ -1366,6 +1366,9 @@ def check_best_oa_location(best_oa_location: Any) -> ValidationResult:
     ):
         if key not in best_oa_location:
             return _fail("missing_key", f"missing key '{key}'")
+    source = best_oa_location["source"]
+    if check_source_type and source is not None and not isinstance(source, dict):
+        return _fail("wrong_type", "source must be an object")
     return _ok()
 
 

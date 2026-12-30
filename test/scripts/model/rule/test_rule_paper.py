@@ -134,6 +134,33 @@ def test_paper_labels_nested_nulls(field, value, suffix):
     assert result.label == [f"{field}.{suffix}"]
 
 
+@pytest.mark.parametrize("field", ["primary_location", "best_oa_location"])
+@pytest.mark.parametrize("source, error", [
+    ({}, "missing_key"),
+    ({"source": None}, None),
+    ({"source": "{}"}, "wrong_type"),
+    ({"source": []}, "wrong_type"),
+    ({"source": dict.fromkeys((
+        "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
+        "host_organization", "host_organization_name", "host_organization_lineage",
+        "host_organization_lineage_names", "type",
+    ))}, None),
+])
+def test_paper_location_source_accepts_null_or_object(field, source, error):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    location = dict.fromkeys((
+        "id", "landing_page_url", "pdf_url", "is_oa", "is_published", "raw_source_name",
+        "raw_type", "provenance", "license", "license_id", "version", "is_accepted",
+    ))
+    location.update(source)
+
+    result = model.eval(Data(**{field: location}))
+
+    assert result.status is (error is not None)
+    assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
 @pytest.mark.parametrize("field", ["access_xinghe_repository_sha256", "access_xinghe_repository_origin_path"])
 def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     model = rule_paper.RulePaperFieldValidation()

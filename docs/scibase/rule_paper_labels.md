@@ -47,7 +47,7 @@
 | `access_xinghe_repository_origin_path` | 4 |
 | `access_xinghe_repository_model_name` | 5 |
 | `access_xinghe_repository_model_version` | 6 |
-| `primary_location` | 5 |
+| `primary_location` | 4 |
 | `best_oa_location` | 4 |
 | `access_xinghe_repository_content_length` | 3 |
 | `access_xinghe_repository_content_type` | 4 |
@@ -79,7 +79,7 @@
 | `topics` | 3 |
 | `type` | 4 |
 | `unique_id` | 4 |
-| **合计** | **458** |
+| **合计** | **457** |
 
 ## metadata_type
 
@@ -296,7 +296,7 @@
 | `license.null` | 许可证为 null | `license` 为 `null` 时标记，先于类型检查。 |
 | `license.wrong_type` | 许可证类型错误 | `license` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `license.null`。 |
 | `license.unsupported_value` | 许可证不合法 | `license` 仅允许字符串：`cc-by`、`cc-by-nc`、`cc-by-sa`、`cc-by-nd`、`cc-by-nc-sa`、`cc-by-nc-nd`、`other-oa`、`cc0`、`""`、`public-domain`、`publisher-specific-oa`、`publisher-specific`、`wiley-specific`、`elsevier-specific`、`oup-specific`、`acs-specific`、`rsc-specific`、`iop-specific`、`unspecified-oa`、`implied-oa`、`nonexclusive-distrib`、`gpl-v1`、`gpl-v2`、`gpl-v3`、`mit`、`apache-2-0`、`isc`、`ogl-c`、`pd`。 |
-| `source.wrong_type` | 来源类型错误 | `source` 的非 null 值不是对象时标记，例如字符串或列表。 |
+| `source.wrong_type` | 来源类型错误 | `source` 可以为 `null`，非 `null` 值须为对象。 |
 | `source.empty` | 来源为空 | `source` 是空对象 `{}` 时标记，跳过其内部检查，继续检查后续对象。 |
 | `source.missing_key` | 来源 key 缺失 | 非空 `source` 缺少以下任一 key 时逐项标记：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`listed_in`、`type`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`。允许额外 key。 |
 | `source.<字段>.null` | 列表元素为 null | `issn`、`listed_in`、`host_organization_lineage` 或 `host_organization_lineage_names` 的列表元素为 `null`。 |
@@ -556,8 +556,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `primary_location` 字段。 |
-| `source.null` | 值为 null | `source` 为 `null`。 |
-| `wrong_type` | 字段类型错误 | 字段值或 `source` 的非空值类型错误时标记。整个字段为 `null` 时允许通过。 |
+| `wrong_type` | 字段类型错误 | `primary_location` 和 `source` 均允许 `null`，非 `null` 值须为对象。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空位置对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。其 `source` 对象还须包含：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`、`type`。允许额外 key。 |
 
@@ -566,7 +565,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `best_oa_location` 字段。 |
-| `wrong_type` | 字段类型错误 | 值不是对象时标记。`null` 允许通过。 |
+| `wrong_type` | 字段类型错误 | `best_oa_location` 和 `source` 均允许 `null`，非 `null` 值须为对象。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。允许额外 key。 |
 

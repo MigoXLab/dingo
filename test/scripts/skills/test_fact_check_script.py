@@ -1,11 +1,17 @@
 """Tests for dingo-verify skill's fact_check.py helper functions."""
 
+import importlib.util
 import json
 import os
 import sys
 import tempfile
 
 import pytest
+
+from dingo.config import InputArgs
+from dingo.exec.local import LocalExecutor
+from dingo.io.output.eval_detail import EvalDetail
+from dingo.io.output.result_info import ResultInfo
 
 # Add the script directory to path so we can import helpers
 SCRIPT_DIR = os.path.join(
@@ -293,3 +299,53 @@ class TestBuildReport:
         assert len(report["false_claims"]) == 1
         assert len(report["all_claims"]) == 1
         assert report["duration_seconds"] == 10.5
+
+
+SCRIPT_COPIES = [
+    '.claude/skills/dingo-verify/scripts/fact_check.py',
+    'skills/dingo-verify/scripts/fact_check.py',
+    'clawhub/scripts/fact_check.py',
+]
+
+
+@pytest.fixture(params=SCRIPT_COPIES)
+def script(request):
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')
+    spec = importlib.util.spec_from_file_location('fact_check_copy', os.path.join(root, request.param))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def save_article(script, output_path, label):
+    """Save one checked article with the script's config, as the local executor does."""
+    args = InputArgs(**script.build_config(
+        input_path="test.jsonl", data_format="jsonl", model="m", api_key="k", api_url="https://example.com/v1",
+        tavily_key=None, max_claims=50, max_concurrent=5,
+    ))
+    bad = label != "QUALITY_GOOD"
+    detail = EvalDetail(metric="ArticleFactChecker", status=bad, label=[label], reason=["summary", {"label": label}])
+    info = ResultInfo(dingo_id="1", raw_data={"content": "text"}, eval_status=bad, eval_details={"content": [detail]})
+    LocalExecutor(args).write_single_data(str(output_path), args, info)
+
+
+class TestExtractDetailReport:
+    @pytest.mark.parametrize("label", [
+        "QUALITY_BAD_ARTICLE_FACTUAL_ERROR",
+        "QUALITY_BAD_ARTICLE_UNVERIFIED_CLAIMS",
+        "QUALITY_GOOD",
+    ])
+    def test_reads_the_saved_report(self, script, tmp_path, label):
+        save_article(script, tmp_path, label)
+        assert script.extract_detail_report(str(tmp_path)) == {"label": label}
+
+    def test_article_with_false_claims_comes_first(self, script, tmp_path):
+        save_article(script, tmp_path, "QUALITY_GOOD")
+        save_article(script, tmp_path, "QUALITY_BAD_ARTICLE_FACTUAL_ERROR")
+        assert script.extract_detail_report(str(tmp_path)) == {"label": "QUALITY_BAD_ARTICLE_FACTUAL_ERROR"}
+
+    def test_reads_output_saved_without_raw(self, script, tmp_path):
+        (tmp_path / "content").mkdir()
+        record = {"eval_details": {"content": [{"reason": ["summary", {"label": "QUALITY_GOOD"}]}]}}
+        (tmp_path / "content" / "QUALITY_GOOD.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
+        assert script.extract_detail_report(str(tmp_path)) == {"label": "QUALITY_GOOD"}

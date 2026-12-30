@@ -720,7 +720,7 @@ class RuleEnterMore(BaseRule):
     }
 
     _required_fields = [RequiredField.CONTENT]
-    dynamic_config = EvaluatorRuleArgs(key_list=[r"\n{8,}", r"\r\n{8,}"])
+    dynamic_config = EvaluatorRuleArgs(key_list=[r"\n{8,}", r"(?:\r\n){8,}"])
 
     @classmethod
     def eval(cls, input_data: Data) -> EvalDetail:

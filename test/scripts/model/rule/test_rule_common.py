@@ -6,8 +6,8 @@ from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.rule.guobiao.rule_tc609_quality import (Rule_TC609_0101_DocBasicInfoCompleteness, Rule_TC609_0102_DocContentFeatureCompleteness, Rule_TC609_0103_DocConstructionProcessCompleteness,
                                                          Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0303_DataTimeRange, Rule_TC609_02080101_TextPerplexity)
 from dingo.model.rule.guobiao.rule_tc609_quality_base import Rule_TC609_01_DocCompleteness
-from dingo.model.rule.rule_common import (RuleDocFormulaRepeat, RuleDocRepeat, RuleHeadWordRu, RuleHeadWordVi, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity, RuleUnsafeWords,
-                                          RuleWatermark)
+from dingo.model.rule.rule_common import (RuleDocFormulaRepeat, RuleDocRepeat, RuleEnterMore, RuleHeadWordRu, RuleHeadWordVi, RulePIIDetection, RuleRLTestCaseValidity, RuleThinkTagIntegrity,
+                                          RuleUnsafeWords, RuleWatermark)
 
 
 class TestRuleDocRepeat:
@@ -672,3 +672,11 @@ class TestRuleHeadWord:
         res = RuleHeadWordVi.eval(Data(data_id="1", content=content))
         assert res.status is True
         assert res.label == ["QUALITY_BAD_RELEVANCE.RuleHeadWordVi"]
+
+
+class TestRuleEnterMore:
+    @pytest.mark.parametrize("line_break", ["\n", "\r\n"])
+    @pytest.mark.parametrize(("count", "status"), [(7, False), (8, True)])
+    def test_counts_unix_and_windows_line_breaks(self, line_break, count, status):
+        content = "First line" + line_break * count + "Last line"
+        assert RuleEnterMore.eval(Data(data_id="1", content=content)).status is status

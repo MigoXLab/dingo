@@ -256,6 +256,26 @@ class TestRenderTool:
                     call_args = mock_render.call_args[0]
                     assert '\n' in call_args[0]
 
+    @pytest.mark.parametrize('lines', [['____', 'Ag', '____'], ['tall', 'tall', 'tall']])
+    @patch('dingo.model.llm.agent.tools.render_tool.ImageDraw.Draw')
+    def test_lines_do_not_overlap(self, mock_draw, lines):
+        """测试各行文字互不重叠，且不超出图像"""
+        # draw.text places the top of the font: glyphs start lower, or above it with stacked accents
+        boxes = {'____': (0, 22, 48, 25), 'Ag': (0, 5, 30, 28), 'tall': (0, -7, 12, 20)}
+        draw = mock_draw.return_value
+        draw.textbbox.side_effect = lambda xy, text, font: boxes[text]
+
+        image = RenderTool._render_text('\n'.join(lines))
+
+        inked = []
+        for call in draw.text.call_args_list:
+            (_, y), text = call[0]
+            inked.append((y + boxes[text][1], y + boxes[text][3]))
+        assert len(inked) == 3
+        assert inked[0][1] <= inked[1][0]
+        assert inked[1][1] <= inked[2][0]
+        assert inked[2][1] <= image.size[1]
+
     def test_font_fallback(self):
         """测试字体加载失败时的 fallback"""
         # 使用不存在的字体路径，测试是否能 fallback 到系统字体或默认字体

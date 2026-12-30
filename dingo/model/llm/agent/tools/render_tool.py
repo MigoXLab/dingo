@@ -254,7 +254,8 @@ class RenderTool(BaseTool):
             for line in lines:
                 bbox = draw.textbbox((0, 0), line or ' ', font=font)
                 width = bbox[2] - bbox[0]
-                height = bbox[3] - bbox[1]
+                # draw.text leaves bbox[1] pixels empty above the glyphs, so count them too
+                height = bbox[3] - min(bbox[1], 0)
                 max_width = max(max_width, width)
                 line_heights.append(height)
                 total_height += height + 5  # 5px line spacing

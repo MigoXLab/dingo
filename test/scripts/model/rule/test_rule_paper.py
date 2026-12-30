@@ -74,7 +74,7 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
         ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
         ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, "1700000000"),
         ("fwci", 1.0, 1),
-        ("identifiers", {"openalex": "W42"}, {}),
+        ("identifiers", {"openalex": "W42"}, []),
         ("fieldsOfStudy", [{}], [{}, "Physics"]),
         ("publication_venue_name", "", 42),
         ("type", [], ["article", 1]),
@@ -479,6 +479,20 @@ def test_paper_identifiers_accepts_nonempty_objects_regardless_of_contents(ident
     result = model.eval(Data(identifiers=identifiers, indexed_in=indexed_in))
     assert result.status is False
     assert result.label == ["QUALITY_GOOD"]
+
+
+@pytest.mark.parametrize("record, expected_label", [
+    ({"identifiers": {}, "doi": ""}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": None}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": " \t"}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": "10.1038/s41586-025-00001-0"}, "identifiers.required"),
+    ({"identifiers": {"openalex": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, "QUALITY_GOOD"),
+])
+def test_paper_identifiers_required_when_doi_is_present(record, expected_label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["identifiers"]})
+
+    assert model.eval(Data(**record)).label == [expected_label]
 
 
 @pytest.mark.parametrize(

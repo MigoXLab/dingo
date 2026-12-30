@@ -871,11 +871,13 @@ def check_fwci(fwci: Any) -> ValidationResult:
     return BaseFieldValidation._ok()
 
 
-def check_identifiers(identifiers: Any) -> ValidationResult:
+def check_identifiers(identifiers: Any, doi: Any = None) -> ValidationResult:
     if identifiers is None:
         return BaseFieldValidation._fail("null", "value is null")
-    if not isinstance(identifiers, dict) or not identifiers:
-        return BaseFieldValidation._fail("wrong_type", "value must be a non-empty object")
+    if not isinstance(identifiers, dict):
+        return BaseFieldValidation._fail("wrong_type", "value must be an object")
+    if not identifiers and isinstance(doi, str) and doi.strip():
+        return BaseFieldValidation._fail("required", "value must be non-empty when doi is present")
     return BaseFieldValidation._ok()
 
 
@@ -1137,7 +1139,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "fieldsOfStudy": lambda record: check_fields_of_study(record.get("fieldsOfStudy")),
         "funding_information": lambda record: check_funding_information(record.get("funding_information")),
         "fwci": lambda record: check_fwci(record.get("fwci")),
-        "identifiers": lambda record: check_identifiers(record.get("identifiers")),
+        "identifiers": lambda record: check_identifiers(record.get("identifiers"), record.get("doi")),
         "indexed_in": lambda record: check_indexed_in(record.get("indexed_in")),
         "influential_citation_count": lambda record: check_influential_citation_count(
             record.get("influential_citation_count"),

@@ -155,7 +155,8 @@ def build_config(
     return {
         "input_path": input_path,
         "dataset": {"source": "local", "format": data_format},
-        "executor": {"max_workers": 1},
+        # Save passing articles too, the report lists their claims
+        "executor": {"max_workers": 1, "result_save": {"good": True}},
         "evaluator": [{
             "fields": {"content": "content"},
             "evals": [{
@@ -288,7 +289,7 @@ def extract_detail_report(output_path: str) -> Optional[Dict[str, Any]]:
     if not os.path.isdir(content_dir):
         return None
 
-    for fname in os.listdir(content_dir):
+    for fname in sorted(os.listdir(content_dir)):  # QUALITY_BAD_* before QUALITY_GOOD
         if not fname.endswith('.jsonl'):
             continue
         fpath = os.path.join(content_dir, fname)
@@ -300,7 +301,8 @@ def extract_detail_report(output_path: str) -> Optional[Dict[str, Any]]:
                 try:
                     result_info = json.loads(line)
                     # Navigate: eval_details -> "content" -> [0] -> reason -> [1]
-                    eval_details = result_info.get("eval_details", {})
+                    # With the default raw=true, eval_details is under "dingo_result"
+                    eval_details = result_info.get("dingo_result", result_info).get("eval_details", {})
                     for field_key, details_list in eval_details.items():
                         if details_list:
                             detail = details_list[0]

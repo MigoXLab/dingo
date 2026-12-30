@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
 
@@ -410,6 +410,15 @@ AUTHOR_CONJUNCTION_RE = re.compile(
     r"(?<=[^\W\d_])(?:\u548c|\u4e0e|\u53ca)(?=[^\W\d_])|\u3001)",
     re.IGNORECASE,
 )
+AUTHOR_CLEAR_CONJUNCTION_RE = re.compile(
+    r"\b(?:and(?:\s*/\s*or)?|und)\b|(?<=[\u4e00-\u9fff]{2})[和与及](?=[\u4e00-\u9fff]{2})|、",
+    re.IGNORECASE,
+)
+AUTHOR_SHORT_CONJUNCTION_RE = re.compile(r"\s+(?:et|y)\s+", re.IGNORECASE)
+AUTHOR_COMMA_SUFFIX_RE = re.compile(
+    r"[^,，]+[,，][^,，]+(?:[,，]\s*(?:jr\.?|sr\.?|ii|iii|iv|m\.?d\.?|ph\.?d\.?))+$",
+    re.IGNORECASE,
+)
 AUTHOR_LIST_SEPARATOR_RE = re.compile(r"[;\uff1b|\n\r\t]|(?<=\s)/(?=\s)")
 AUTHOR_CJK_COMMA_NAMES_RE = re.compile(
     r"[\u4e00-\u9fff\u00b7\u2022\u30fb]{2,8}\s*[,\uff0c]\s*"
@@ -555,7 +564,18 @@ def _valid_orcid(orcid_url: str) -> bool:
     return digits[-1] == expected
 
 
-def _detect_multiple_name_signals(name: str) -> list[str]:
+def _has_clear_author_conjunction(name: str) -> bool:
+    for match in AUTHOR_CLEAR_CONJUNCTION_RE.finditer(name):
+        if name[:match.start()].strip() and name[match.end():].strip():
+            return True
+    # Short conjunctions can also be a name initial or part of a surname.
+    return any(
+        len(name[:match.start()].split()) >= 2 and len(name[match.end():].split()) >= 2
+        for match in AUTHOR_SHORT_CONJUNCTION_RE.finditer(name)
+    )
+
+
+def _detect_multiple_name_signals(name: str, *, require_clear_boundaries: bool = False) -> list[str]:
     """Detect signals that one ``author.name`` may contain multiple names.
 
     This is a high-recall candidate detector rather than a final decision.  It
@@ -569,7 +589,11 @@ def _detect_multiple_name_signals(name: str) -> list[str]:
 
     if AUTHOR_ELLIPSIS_RE.search(normalized):
         evidence.append("author_ellipsis")
-    if AUTHOR_CONJUNCTION_RE.search(normalized):
+    has_conjunction = (
+        _has_clear_author_conjunction(normalized)
+        if require_clear_boundaries else AUTHOR_CONJUNCTION_RE.search(normalized) is not None
+    )
+    if has_conjunction:
         evidence.append("author_conjunction")
     if AUTHOR_LIST_SEPARATOR_RE.search(normalized):
         evidence.append("explicit_list_separator")
@@ -588,9 +612,10 @@ def _detect_multiple_name_signals(name: str) -> list[str]:
         evidence.append("western_full_names_comma")
 
     comma_count = normalized.count(",") + normalized.count("\uff0c")
-    if comma_count >= 2:
+    is_comma_suffix = require_clear_boundaries and AUTHOR_COMMA_SUFFIX_RE.fullmatch(normalized)
+    if comma_count >= 2 and not is_comma_suffix:
         evidence.append("ambiguous_multiple_commas")
-    if AUTHOR_CJK_WHITESPACE_NAMES_RE.fullmatch(normalized):
+    if not require_clear_boundaries and AUTHOR_CJK_WHITESPACE_NAMES_RE.fullmatch(normalized):
         evidence.append("cjk_whitespace_names")
 
     return list(dict.fromkeys(evidence))
@@ -1217,7 +1242,9 @@ def check_language(language: Any) -> ValidationResult:
     return _ok()
 
 
-def check_author(author: Any, *, strip_orcid: bool = True, label_nulls: bool = False) -> ValidationResult:
+def check_author(
+    author: Any, *, strip_orcid: bool = True, label_nulls: bool = False, require_clear_boundaries: bool = False,
+) -> ValidationResult:
     if author is None:
         return _fail("null", "value is null")
     if not isinstance(author, list):
@@ -1253,7 +1280,9 @@ def check_author(author: Any, *, strip_orcid: bool = True, label_nulls: bool = F
                 reasons.append(f"item[{idx}].name is empty after trimming")
         else:
             normalized_names.append(re.sub(r"\s+", " ", name_trim).casefold())
-            multiple_name_signals = _detect_multiple_name_signals(name_trim)
+            multiple_name_signals = _detect_multiple_name_signals(
+                name_trim, require_clear_boundaries=require_clear_boundaries,
+            )
             if (
                 multiple_name_signals
                 and "multiple_names" not in error_labels
@@ -1541,7 +1570,8 @@ def check_publication_pages(publication_pages: Any) -> ValidationResult:
 
 
 def check_publication_venue_name_unified(
-    publication_venue_name_unified: Any, publication_venue_name: Any
+    publication_venue_name_unified: Any, publication_venue_name: Any, *,
+    resolve_target: Callable[[str], str] | None = None,
 ) -> ValidationResult:
     if publication_venue_name_unified is None:
         return _fail("null", "value is null")
@@ -1549,13 +1579,14 @@ def check_publication_venue_name_unified(
         return _fail("wrong_type", "value must be a string")
     if publication_venue_name is not None and not isinstance(publication_venue_name, str):
         return _fail("wrong_type", "publication_venue_name must be a string when provided")
-    expected_target = None
-    if isinstance(publication_venue_name, str) and publication_venue_name != "":
-        expected_target = JOURNAL_NAME_MAPPING.get(publication_venue_name, publication_venue_name)
     if publication_venue_name_unified == "":
         return _ok()
-    if expected_target is None:
+    if not publication_venue_name:
         return _fail("missing_dependency", "cannot validate without publication_venue_name")
+    expected_target = (
+        JOURNAL_NAME_MAPPING.get(publication_venue_name, publication_venue_name)
+        if resolve_target is None else resolve_target(publication_venue_name)
+    )
     if publication_venue_name_unified != expected_target:
         return _fail("mismatch", f"expected '{expected_target}'")
     return _ok()

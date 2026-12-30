@@ -1,7 +1,10 @@
 """Paper metadata validation with independently configurable field checks."""
 
+import csv
+import gzip
 import json
 from decimal import Decimal
+from functools import lru_cache
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -18,7 +21,8 @@ from dingo.model.rule.scibase.base_check_paper import check_best_oa_location, ch
 from dingo.model.rule.scibase.base_check_paper import check_doi as _check_shared_doi
 from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_primary_location, check_publication_published_date, check_publication_published_year,
                                                        check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
-                                                       check_publication_venue_name_unified, check_references, check_related_works)
+                                                       check_references, check_related_works)
+from dingo.model.rule.scibase.base_check_paper import check_publication_venue_name_unified as _check_shared_venue_name_unified
 from dingo.model.rule.scibase.base_check_paper import check_title as _check_shared_title
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
 
@@ -28,6 +32,36 @@ _MIME_TYPES = frozenset(_FILE_TYPE_REGISTRY["mime_types"])
 # The field definitions also name html and ogg, which lack libmagic extension annotations.
 _FILE_FORMATS = frozenset(_FILE_TYPE_REGISTRY["file_extensions"]) | {"html", "ogg", "unknown"}
 _HAS_FULLTEXT = "access_xinghe_repository_has_fulltext"
+
+
+@lru_cache(maxsize=1)
+def _load_journal_mapping_v2() -> dict[tuple[str, str], str]:
+    path = Path(__file__).with_name("assets") / "journal_name_mapping_v2_20260714.csv.gz"
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as stream:
+        return {
+            (row["source_journal_name"], row["issn"]): row["target_journal_name"]
+            for row in csv.DictReader(stream)
+        }
+
+
+def _resolve_journal_name_v2(source: str, issns: Any) -> str:
+    mapping = _load_journal_mapping_v2()
+    if isinstance(issns, list):
+        normalized_issns = {issn.strip().upper() for issn in issns if isinstance(issn, str)} - {""}
+        targets = {mapping[(source, issn)] for issn in normalized_issns if (source, issn) in mapping}
+        if len(targets) == 1:
+            return targets.pop()
+        if targets:
+            return source
+    return mapping.get((source, ""), source)
+
+
+def check_publication_venue_name_unified(
+    unified_name: Any, source_name: Any, issns: Any = None,
+) -> ValidationResult:
+    return _check_shared_venue_name_unified(
+        unified_name, source_name, resolve_target=lambda source: _resolve_journal_name_v2(source, issns),
+    )
 
 
 def _check_url(value: str) -> bool:
@@ -101,7 +135,7 @@ def check_author(author: Any) -> ValidationResult:
     """Allow a paper with no authors and reuse the checks for author entries."""
     if isinstance(author, list) and not author:
         return BaseFieldValidation._ok()
-    return _check_shared_author(author, label_nulls=True)
+    return _check_shared_author(author, label_nulls=True, require_clear_boundaries=True)
 
 
 def check_resources(resources: Any) -> ValidationResult:
@@ -973,6 +1007,7 @@ class RulePaperFieldValidation(BaseFieldValidation):
         "publication_venue_name_unified": lambda record: check_publication_venue_name_unified(
             record.get("publication_venue_name_unified"),
             record.get("publication_venue_name"),
+            record.get("publication_venue_issn"),
         ),
         "references": lambda record: check_references(record.get("references"), label_nulls=True),
         "related_works": lambda record: check_related_works(record.get("related_works"), label_nulls=True),

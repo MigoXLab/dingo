@@ -35,7 +35,8 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert excluded_paper_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
         "check_abstract", "check_access_is_oa", "check_access_oa_status", "check_access_oa_url",
-        "check_access_xinghe_repository_sha256", "check_author", "check_doi", "check_locations", "check_title",
+        "check_access_xinghe_repository_sha256", "check_author", "check_doi", "check_locations",
+        "check_publication_venue_name_unified", "check_title",
     }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
@@ -255,6 +256,58 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("name", [
+    "Y. Zhang", "LARS Y. NILSSON", "Turdiboyev, Y. Y.", "Sarah Y Michels", "島田 俊一",
+    "小牧 昭夫", "王和明", "Smith, John, Jr.",
+])
+def test_paper_accepts_single_authors_with_ambiguous_name_patterns(name):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["author"]})
+
+    assert model.eval(Data(author=[{"name": name, "orcid": ""}])).label == ["QUALITY_GOOD"]
+
+
+@pytest.mark.parametrize("name", [
+    "John Smith and Mary Lee", "Alice & Bob", "Alice; Bob", "Juan García y Ana López", "张三、李四",
+    "张三和李四", "John Smith et al.", "John Smith, Mary Lee", "Smith, John, Lee, Mary",
+])
+def test_paper_still_detects_authors_combined_in_one_name(name):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["author"]})
+
+    assert "author.multiple_names" in model.eval(Data(author=[{"name": name, "orcid": ""}])).label
+
+
+def test_paper_publication_venue_name_uses_v2_source_mapping():
+    source = "ACS ES&T water"
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["publication_venue_name_unified"]})
+
+    assert model.eval(Data(publication_venue_name=source, publication_venue_name_unified="ACS ES&T Water")).label == ["QUALITY_GOOD"]
+    result = model.eval(Data(publication_venue_name=source, publication_venue_name_unified="ACS ES&amp;T Water"))
+    assert result.label == ["publication_venue_name_unified.mismatch"]
+    assert result.reason == ["publication_venue_name_unified: expected 'ACS ES&T Water'"]
+
+
+@pytest.mark.parametrize("issns, expected", [
+    ([" 2577-509x "], "Journal of Global Education and Research"),
+    (["2375-9607", "2375-9615"], "International Interdisciplinary Business Economics Advancement Journal"),
+    (["2375-9607", "2577-509X"], None),
+    ([], None),
+])
+def test_paper_publication_venue_name_uses_v2_issn_mapping(issns, expected):
+    source = "Journal of global education and research  |  Digital Commons - University of South Florida (University of South Florida)"
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["publication_venue_name_unified"]})
+    data = Data(publication_venue_name=source, publication_venue_issn=json.dumps(issns))
+
+    data.publication_venue_name_unified = expected or source
+    assert model.eval(data).label == ["QUALITY_GOOD"]
+    if expected is None:
+        data.publication_venue_name_unified = "Journal of Global Education and Research"
+        assert model.eval(data).label == ["publication_venue_name_unified.mismatch"]
 
 
 @pytest.mark.parametrize("value, expected_label", [

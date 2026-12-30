@@ -49,7 +49,7 @@ setup(
     package_data={
         "dingo.retrieval.tasks": ["*.json"],
         "dingo.model.rule.repository_code_quality.rules": ["config/*.yar", "config/*.json"],
-        "dingo.model.rule.scibase": ["assets/paper_file_types.json"],
+        "dingo.model.rule.scibase": ["assets/paper_file_types.json", "assets/journal_name_mapping_v2_20260714.csv.gz"],
     },
     include_package_data=True,
     classifiers=[

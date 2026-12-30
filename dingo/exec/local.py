@@ -495,7 +495,8 @@ class LocalExecutor(ExecProto):
             for file in files:
                 file_path = os.path.join(root, file)
                 file_name = file
-                if file_name == "summary.json":
+                # The summary and the rows exported by the SQL dataset are not results.
+                if file_name in ("summary.json", "sql_export.jsonl"):
                     continue
                 with open(file_path, 'r', encoding='utf-8') as f:
                     for line in f:

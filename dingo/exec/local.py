@@ -426,7 +426,8 @@ class LocalExecutor(ExecProto):
 
                     # 按点分割错误类型名称，创建多层文件夹
                     # 例如: "validity_errors.space_issues" -> ["validity_errors", "space_issues"]
-                    parts = eval_details_name.split(".")
+                    # A "/" in a label (列表项异常合并/粘连) is part of the name, not a folder
+                    parts = eval_details_name.replace("/", "_").split(".")
 
                     # 除了最后一部分，其他部分都是文件夹
                     if len(parts) > 1:

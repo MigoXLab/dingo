@@ -535,6 +535,25 @@ class TestAsyncEvalWithMocks:
         assert result.status is False
         assert any("No claims" in str(r) for r in result.reason)
 
+    def test_async_eval_reports_the_error_of_a_failed_agent_call(self):
+        """A failed agent call should be recorded with its error, not as a finished check."""
+        class FailingAgent:
+            async def ainvoke(self, *args):
+                raise RuntimeError("Error code: 429")
+
+        async def run():
+            with (
+                patch.object(self.checker, '_async_extract_claims', new=AsyncMock(return_value=[_make_claim(1)])),
+                patch.object(self.checker, 'get_langchain_llm', return_value=MagicMock()),
+                patch.object(self.checker, 'get_langchain_tools', return_value=[]),
+                patch('dingo.model.llm.agent.agent_wrapper.AgentWrapper.create_agent', return_value=FailingAgent()),
+            ):
+                return await self.checker._async_eval(self.data, time.time(), None)
+
+        finding = asyncio.run(run()).reason[1]["detailed_findings"][0]
+        assert (finding["verification_result"], finding["verification_method"]) == ("UNVERIFIABLE", "error")
+        assert finding["reasoning"] == "Verification failed: Error code: 429"
+
 
 # ─── Tests for _get_max_concurrent_claims ────────────────────────────────────
 

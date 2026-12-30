@@ -184,10 +184,10 @@ class VLMLayoutQuality(BaseOpenAI):
                 errors = result_data.get("errors", [])
 
                 for error in errors:
-                    eval_details = error.get("eval_details", "")
+                    error_type = error.get("error_type", "")
 
-                    if eval_details:
-                        types.append(eval_details)
+                    if error_type:
+                        types.append(error_type)
             except json.JSONDecodeError as e:
                 log.error(f"JSON解析错误: {e}")
 

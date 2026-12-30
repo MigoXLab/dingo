@@ -21,11 +21,12 @@ from dingo.model.rule.scibase.base_check_paper import check_best_oa_location as 
 from dingo.model.rule.scibase.base_check_paper import check_citations
 from dingo.model.rule.scibase.base_check_paper import check_cited_by_api_url as _check_shared_cited_by_api_url
 from dingo.model.rule.scibase.base_check_paper import check_doi as _check_shared_doi
-from dingo.model.rule.scibase.base_check_paper import (check_language, check_metadata_type, check_publication_published_date, check_publication_published_year,
-                                                       check_publication_venue_biblio_issue, check_publication_venue_biblio_pages, check_publication_venue_biblio_volume, check_publication_venue_issn,
-                                                       check_references, check_related_works)
+from dingo.model.rule.scibase.base_check_paper import check_language, check_metadata_type
 from dingo.model.rule.scibase.base_check_paper import check_primary_location as _check_shared_primary_location
+from dingo.model.rule.scibase.base_check_paper import (check_publication_published_date, check_publication_published_year, check_publication_venue_biblio_issue, check_publication_venue_biblio_pages,
+                                                       check_publication_venue_biblio_volume, check_publication_venue_issn)
 from dingo.model.rule.scibase.base_check_paper import check_publication_venue_name_unified as _check_shared_venue_name_unified
+from dingo.model.rule.scibase.base_check_paper import check_references, check_related_works
 from dingo.model.rule.scibase.base_check_paper import check_title as _check_shared_title
 from dingo.model.rule.scibase.base_field_validation import BaseFieldValidation, ValidationResult
 

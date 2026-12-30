@@ -49,14 +49,21 @@ ALIASES.update({
     # mismatch against sql signatures.
     "tsql": "sql",
     "plpgsql": "sql",
+    "plsql": "sql",
+    "hiveql": "sql",
 })
 # A related language can share the signatures below without being an alias.
 COMPATIBLE = (
-    frozenset({"c", "cpp", "objective-c", "objective-c++", "lpc", "mql4", "mql5"}),
+    frozenset({"c", "cpp", "objective-c", "objective-c++", "lpc", "mql4", "mql5", "cuda"}),
     frozenset({"javascript", "typescript", "jsx", "tsx"}),
-    frozenset({"java", "groovy"}),
-    frozenset({"python", "cython", "starlark"}),
+    frozenset({"java", "groovy", "haxe", "aspectj"}),
+    frozenset({"python", "cython", "starlark", "sage", "snakemake"}),
     frozenset({"haskell", "purescript", "elm", "idris"}),
+    frozenset({"php", "blade", "html+php"}),
+    frozenset({"lua", "luau"}),
+    frozenset({"matlab", "octave"}),
+    frozenset({"mumps", "m"}),
+    frozenset({"perl", "raku"}),
 )
 
 # Unambiguous extensions only: declaration strength, never able to confirm a

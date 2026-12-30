@@ -10,6 +10,8 @@ so the tests also pin that a rejected candidate produces no label at all.
 import re
 from pathlib import Path
 
+import pytest
+
 from dingo.io.input import Data
 from dingo.io.output.eval_detail import EvalDetail
 from dingo.model.llm.code_quality.base_code_quality import execution_error
@@ -558,6 +560,32 @@ def test_metadata_field_carrying_a_clause_is_a_candidate():
     # The copyright line inside the same legal block is removed with it, and the unrelated
     # field below survives.
     assert (candidate["line_start"], candidate["line_end"]) == (2, 3)
+
+
+@pytest.mark.parametrize("language, file_name, content", [
+    ("PLSQL", "orders.pks", "CREATE TABLE orders (id NUMBER);\nSELECT id FROM orders;\n"),
+    ("Cuda", "add.cu", "template <typename T>\n__global__ void add(T* a) { a[0] += 1; }\nstd::vector<float> host;\n"),
+    ("Haxe", "Main.hx", "package game;\nimport haxe.ds.StringMap;\nclass Main { static function main() {} }\n"),
+    ("HTML+PHP", "list.phtml", "<ul><?php foreach (array(1, 2) as $x) { echo $x; } ?></ul>\n"),
+    ("Luau", "add.luau", "local M = require(script.M)\nlocal function add(a: number)\n  return a\nend\n"),
+    ("M", "XUS.m", "XUS ;SIGNON\n ;;8.0;KERNEL;**1,2**\n S X=$$NOW^XLFDT\n D INIT^XUS1\n Q\n"),
+    ("HiveQL", "events.hql", "CREATE TABLE events (id INT) STORED AS ORC;\nSELECT id FROM events;\n"),
+    ("AspectJ", "Log.aj", "package app;\nimport org.aspectj.lang.JoinPoint;\npublic aspect Log {}\n"),
+    ("Blade", "list.blade.php", "<?php $x = array(1, 2); ?>\n@foreach ($x as $y) {{ $y }} @endforeach\n"),
+    ("Octave", "f.m", "function y = f(x)\n  g = @(t) t + 1;\n  y = g(x);\nend\n"),
+    ("Sage", "ring.sage", "class Ring:\n    pass\n\ndef square(x):\n    return x^2\n"),
+    ("Snakemake", "Snakefile", "class Paths:\n    pass\n\ndef inputs(w):\n    return w.x\n\nrule all:\n    input: inputs\n"),
+    ("Raku", "main.raku", "use lib 'lib';\nmy $x = 1;\nsay $x;\n"),
+])
+def test_shared_syntax_does_not_confirm_a_language_mismatch(language, file_name, content):
+    assert language_consistency_findings(repository_data(content, language=language, file_name=file_name)) == []
+
+
+def test_unrelated_language_is_still_a_confirmed_mismatch():
+    java = "package game;\nimport java.util.List;\npublic class Main {}\n"
+    for language in ("PLSQL", "Cuda", "Snakemake"):
+        findings = language_consistency_findings(repository_data(java, language=language, file_name="Main"))
+        assert [item["label"] for item in findings] == ["Effectiveness.Language_Content_Mismatch"]
 
 
 def test_language_adjustments_silence_dialect_and_suffix_collisions():

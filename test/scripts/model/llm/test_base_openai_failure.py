@@ -1,6 +1,9 @@
+import pytest
+
 from dingo.io.input import Data
 from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.llm.agent_eval.llm_agent_task_completion import LLMAgentTaskCompletion
+from dingo.model.llm.base_lmdeploy_apiclient import BaseLmdeployApiClient
 
 
 def _always_raise(cls, messages):
@@ -41,3 +44,26 @@ def test_retry_exhaustion_says_which_kind_of_not_applicable(monkeypatch):
     assert res.not_applicable_kind == "execution_error"
     # 与另外两种互斥：它们描述这次运行，这一种只描述评测器。
     assert res.not_applicable_kind not in ("declined", "structural")
+
+
+@pytest.mark.parametrize("reply, name", [
+    (ConnectionError("boom"), "ConnectionError"),
+    ("not json", "ConvertJsonError"),
+])
+def test_lmdeploy_failure_is_not_faked_as_issue(monkeypatch, reply, name):
+    def send(cls, messages):
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    judge = type("LmdeployJudge", (BaseLmdeployApiClient,), {
+        "prompt": "p", "client": object(), "send_messages": classmethod(send),
+    })
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
+    res = judge.eval(Data(data_id="t", content="c"))
+
+    assert (res.status, res.applicable, res.not_applicable_kind) == (False, False, "execution_error")
+    assert res.score is None
+    assert res.label == [f"{QualityLabel.REVIEW_EXECUTION_ERROR_PREFIX}{name}"]
+    assert res.reason[0]

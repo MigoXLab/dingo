@@ -79,7 +79,7 @@ input_data = {
 ```python
 # result 是 EvalDetail 对象，包含以下字段：
 result.metric        # 指标名称: "VLMLayoutQuality"
-result.label         # 错误标签列表: 从JSON响应中提取的eval_details字段列表
+result.label         # 错误标签列表: 从JSON响应中提取的error_type字段列表
 result.status        # 错误状态: False (默认值，该类不设置)
 result.reason        # 评估原因: List[str]，包含完整的JSON分析结果
 ```

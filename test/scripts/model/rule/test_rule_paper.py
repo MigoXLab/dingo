@@ -18,7 +18,6 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     assert quanliang.__bases__ == (BaseFieldValidation,)
     assert paper.eval is quanliang.eval
     assert paper.eval is BaseFieldValidation.eval
-    assert paper.normalize_record.__func__ is BaseFieldValidation.normalize_record.__func__
     assert quanliang.normalize_record.__func__ is BaseFieldValidation.normalize_record.__func__
     assert paper.field_validators is not quanliang.field_validators
     assert paper.dynamic_config is not quanliang.dynamic_config
@@ -30,9 +29,15 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
     }
     assert quanliang_only_fields <= quanliang.field_validators.keys()
     assert quanliang_only_fields.isdisjoint(paper.field_validators)
+    excluded_paper_fields = {
+        "track_id", "access_license", "supplementary_material", "grade", "grade_class", "is_paratext", "references_unique_id",
+    }
+    assert excluded_paper_fields.isdisjoint(paper.field_validators)
     paper_overrides = {
         "check_abstract", "check_access_is_oa", "check_access_oa_status", "check_access_oa_url",
-        "check_author", "check_doi", "check_locations",
+        "check_access_xinghe_repository_sha256", "check_author", "check_best_oa_location",
+        "check_cited_by_api_url", "check_doi", "check_locations", "check_primary_location",
+        "check_publication_venue_name_unified", "check_title",
     }
     for module in (rule_paper, rule_quanliang):
         for name, check in vars(module).items():
@@ -63,14 +68,15 @@ def test_paper_reuses_checks_with_independent_mapping_and_config():
 @pytest.mark.parametrize(
     "field, valid, invalid",
     [
-        ("track_id", "b3bca202-fd0f-49b1-9823-c5188119a367", 42),
         ("access_xinghe_repository_origin_url", "https://example.com/paper.pdf", 42),
+        ("access_xinghe_repository_sha256", "", []),
         ("citation_count", 0, True),
         ("access_xinghe_repository_content_length", 2**40, "1099511627776"),
         ("access_xinghe_repository_obtain_timestamp", 1_700_000_000, "1700000000"),
         ("fwci", 1.0, 1),
-        ("identifiers", {}, "{}"),
+        ("identifiers", {"openalex": "W42"}, []),
         ("fieldsOfStudy", [{}], [{}, "Physics"]),
+        ("publication_venue_name", "", 42),
         ("type", [], ["article", 1]),
     ],
 )
@@ -84,9 +90,9 @@ def test_paper_added_field_type_validation(field, valid, invalid):
     assert model.eval(Data()).label == [f"{field}.missing_field"]
 
 
-@pytest.mark.parametrize("field", ["doi", "abstract"])
+@pytest.mark.parametrize("field", ["doi", "title", "abstract"])
 @pytest.mark.parametrize("value, error", [("", None), ("   ", "empty"), (None, "null")])
-def test_paper_doi_and_abstract_use_empty_string_for_empty_value(field, value, error):
+def test_paper_text_fields_use_empty_string_for_empty_value(field, value, error):
     model = rule_paper.RulePaperFieldValidation()
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
@@ -96,13 +102,24 @@ def test_paper_doi_and_abstract_use_empty_string_for_empty_value(field, value, e
     assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
 
 
+@pytest.mark.parametrize("metadata", [{}, {"metadata_type": None}, {"metadata_type": "unknown"}, {"metadata_type": []}])
+@pytest.mark.parametrize("doi, label", [
+    (123, "doi.wrong_type"), ("bad-doi", "doi.format_invalid"), ("10.1016/example", "QUALITY_GOOD"),
+])
+def test_paper_doi_checks_value_without_metadata_type(metadata, doi, label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["doi"]})
+
+    assert model.eval(Data(doi=doi, **metadata)).label == [label]
+
+
 def test_paper_labels_null_for_all_nonnullable_fields():
     nullable_fields = {
         "access_xinghe_repository_content_length",
         "access_xinghe_repository_is_broken", "access_xinghe_repository_obtain_timestamp",
-        "access_xinghe_repository_page_cnt", "best_oa_location",
-        "citation_normalized_percentile", "cited_by_percentile_year", "fwci", "primary_location",
-        "influential_citation_count", "publication_published_year",
+        "access_xinghe_repository_page_cnt", "access_xinghe_repository_process_status", "best_oa_location",
+        "citation_count", "citation_normalized_percentile", "cited_by_percentile_year", "fwci", "primary_location",
+        "influential_citation_count", "publication_published_year", "reference_count",
     }
     model = rule_paper.RulePaperFieldValidation()
     result = model.eval(Data(**dict.fromkeys(model.field_validators)))
@@ -121,7 +138,6 @@ def test_paper_labels_null_for_all_nonnullable_fields():
         "is_in_top_10_percent.null",
     ),
     ("cited_by_percentile_year", {"min": 0, "max": None}, "max.null"),
-    ("access_xinghe_repository_sha256", [None], "null"),
 ])
 def test_paper_labels_nested_nulls(field, value, suffix):
     model = rule_paper.RulePaperFieldValidation()
@@ -131,13 +147,75 @@ def test_paper_labels_nested_nulls(field, value, suffix):
     assert result.label == [f"{field}.{suffix}"]
 
 
+@pytest.mark.parametrize("field", ["primary_location", "best_oa_location"])
+@pytest.mark.parametrize("source, error", [
+    ({}, "missing_key"),
+    ({"source": None}, None),
+    ({"source": "{}"}, "wrong_type"),
+    ({"source": []}, "wrong_type"),
+    ({"source": dict.fromkeys((
+        "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
+        "host_organization", "host_organization_name", "host_organization_lineage",
+        "host_organization_lineage_names", "type",
+    ))}, None),
+])
+def test_paper_location_source_accepts_null_or_object(field, source, error):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    location = dict.fromkeys((
+        "id", "landing_page_url", "pdf_url", "is_oa", "is_published", "raw_source_name",
+        "raw_type", "provenance", "license", "license_id", "version", "is_accepted",
+    ))
+    location.update(source)
+
+    result = model.eval(Data(**{field: location}))
+
+    assert result.status is (error is not None)
+    assert result.label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("field", ["primary_location", "best_oa_location"])
+@pytest.mark.parametrize("path, value, expected_type", [
+    ("pdf_url", 123, "a string"),
+    ("provenance", [], "a string"),
+    ("is_oa", [], "a boolean"),
+    ("is_accepted", 2, "a boolean"),
+    ("source.publisher", False, "a string"),
+    ("source.is_in_doaj", "true", "a boolean"),
+    ("source.issn", ["1234-5678", 1], "a list of strings"),
+])
+def test_paper_checks_location_child_value_types(field, path, value, expected_type):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    location = dict.fromkeys((
+        "id", "landing_page_url", "pdf_url", "is_oa", "is_published", "raw_source_name",
+        "raw_type", "provenance", "license", "license_id", "version", "is_accepted",
+    ))
+    location.update(is_oa=0, is_published=True, is_accepted=1, source=dict.fromkeys((
+        "id", "display_name", "issn_l", "issn", "is_oa", "is_in_doaj", "is_core",
+        "host_organization", "host_organization_name", "host_organization_lineage",
+        "host_organization_lineage_names", "type",
+    )))
+    location["source"].update(is_oa=1, issn=["1234-5678"])
+    assert model.eval(Data(**{field: location})).label == ["QUALITY_GOOD"]
+    if path.startswith("source."):
+        location["source"][path.removeprefix("source.")] = value
+    else:
+        location[path] = value
+
+    result = model.eval(Data(**{field: location}))
+
+    assert result.label == [f"{field}.wrong_type"]
+    assert result.reason == [f"{field}: {path} must be {expected_type}"]
+
+
 @pytest.mark.parametrize("field", ["access_xinghe_repository_sha256", "access_xinghe_repository_origin_path"])
 def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     model = rule_paper.RulePaperFieldValidation()
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
     record = {field: "value"}
 
-    assert model.eval(Data(**record)).label == [f"{field}.wrong_type"]
+    assert model.eval(Data(**record)).label == ["QUALITY_GOOD"]
     assert model.eval(Data(**record, access_xinghe_repository_has_fulltext=[])).label == [f"{field}.wrong_type"]
     assert model.eval(Data(**record, access_xinghe_repository_has_fulltext=None)).label == [f"{field}.null"]
 
@@ -149,6 +227,17 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_content_type", "Application/PDF", None),
     ("access_xinghe_repository_content_type", "application/unsupported-example", "unsupported_value"),
     ("access_xinghe_repository_content_type", "", None),
+    ("access_xinghe_repository_content_type", "audio/vnd.wave", None),
+    ("access_xinghe_repository_content_type", "audio/wav", None),
+    ("access_xinghe_repository_content_type", "audio/wave", None),
+    ("access_xinghe_repository_content_type", "audio/x-aiff", None),
+    ("access_xinghe_repository_content_type", "audio/x-pn-wav", None),
+    ("access_xinghe_repository_content_type", "audio/x-wav", None),
+    ("cited_by_api_url", "", None),
+    ("cited_by_api_url", "https://example.org/works?q=foo%20bar", None),
+    ("cited_by_api_url", "http://a b", "invalid_url"),
+    ("cited_by_api_url", "https://example.org/works?q=foo bar", "invalid_url"),
+    ("cited_by_api_url", "https://example.org/works\t", "invalid_url"),
     ("access_xinghe_repository_file_format", "docx", None),
     ("access_xinghe_repository_file_format", "ogg", None),
     ("access_xinghe_repository_file_format", "html", None),
@@ -169,10 +258,17 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("access_xinghe_repository_origin_url", "paper.pdf", "invalid_url"),
     ("access_xinghe_repository_page_cnt", None, None),
     ("access_xinghe_repository_page_cnt", -1, "out_of_range"),
+    ("access_xinghe_repository_process_status", 0, None),
+    ("access_xinghe_repository_process_status", 1, None),
+    ("access_xinghe_repository_process_status", "1", "wrong_type"),
+    ("access_xinghe_repository_process_status", True, "wrong_type"),
+    ("access_xinghe_repository_process_status", 2, "unsupported_value"),
     ("citation_count", -1, "out_of_range"),
+    ("citation_count", None, None),
     ("influential_citation_count", -1, "out_of_range"),
     ("influential_citation_count", None, None),
     ("reference_count", -1, "out_of_range"),
+    ("reference_count", None, None),
     ("fwci", None, None),
     ("fwci", -0.1, "out_of_range"),
     ("fwci", float("nan"), "out_of_range"),
@@ -206,10 +302,10 @@ def test_paper_distinguishes_null_fulltext_flag_from_wrong_type(field):
     ("cited_by_percentile_year", {"min": 99.0, "max": 100}, "min.wrong_type"),
     ("cited_by_percentile_year", {"min": 0, "max": 99.5}, "max.wrong_type"),
     ("cited_by_percentile_year", {"min": 0, "max": True}, "max.wrong_type"),
-    ("track_id", "b3bca202-fd0f-19b1-9823-c5188119a367", "invalid_format"),
-    ("track_id", "", "invalid_format"),
     ("type", ["new-source-type"], None),
     ("type", ["Journal Article"], "not_lowercase"),
+    ("unique_id", "", "empty"),
+    ("unique_id", "  ", "empty"),
     ("publication_venue_type", "New Source Type", None),
     ("indexed_in", ["new-index"], None),
 ])
@@ -218,6 +314,58 @@ def test_paper_added_field_validity(field, value, error):
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
 
     assert model.eval(Data(**{field: value})).label == ([f"{field}.{error}"] if error else ["QUALITY_GOOD"])
+
+
+@pytest.mark.parametrize("name", [
+    "Y. Zhang", "LARS Y. NILSSON", "Turdiboyev, Y. Y.", "Sarah Y Michels", "島田 俊一",
+    "小牧 昭夫", "王和明", "Smith, John, Jr.",
+])
+def test_paper_accepts_single_authors_with_ambiguous_name_patterns(name):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["author"]})
+
+    assert model.eval(Data(author=[{"name": name, "orcid": ""}])).label == ["QUALITY_GOOD"]
+
+
+@pytest.mark.parametrize("name", [
+    "John Smith and Mary Lee", "Alice & Bob", "Alice; Bob", "Juan García y Ana López", "张三、李四",
+    "张三和李四", "John Smith et al.", "John Smith, Mary Lee", "Smith, John, Lee, Mary",
+])
+def test_paper_still_detects_authors_combined_in_one_name(name):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["author"]})
+
+    assert "author.multiple_names" in model.eval(Data(author=[{"name": name, "orcid": ""}])).label
+
+
+def test_paper_publication_venue_name_uses_v2_source_mapping():
+    source = "ACS ES&T water"
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["publication_venue_name_unified"]})
+
+    assert model.eval(Data(publication_venue_name=source, publication_venue_name_unified="ACS ES&T Water")).label == ["QUALITY_GOOD"]
+    result = model.eval(Data(publication_venue_name=source, publication_venue_name_unified="ACS ES&amp;T Water"))
+    assert result.label == ["publication_venue_name_unified.mismatch"]
+    assert result.reason == ["publication_venue_name_unified: expected 'ACS ES&T Water'"]
+
+
+@pytest.mark.parametrize("issns, expected", [
+    ([" 2577-509x "], "Journal of Global Education and Research"),
+    (["2375-9607", "2375-9615"], "International Interdisciplinary Business Economics Advancement Journal"),
+    (["2375-9607", "2577-509X"], None),
+    ([], None),
+])
+def test_paper_publication_venue_name_uses_v2_issn_mapping(issns, expected):
+    source = "Journal of global education and research  |  Digital Commons - University of South Florida (University of South Florida)"
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["publication_venue_name_unified"]})
+    data = Data(publication_venue_name=source, publication_venue_issn=json.dumps(issns))
+
+    data.publication_venue_name_unified = expected or source
+    assert model.eval(data).label == ["QUALITY_GOOD"]
+    if expected is None:
+        data.publication_venue_name_unified = "Journal of Global Education and Research"
+        assert model.eval(data).label == ["publication_venue_name_unified.mismatch"]
 
 
 @pytest.mark.parametrize("value, expected_label", [
@@ -276,6 +424,33 @@ def test_paper_empty_fulltext_metadata(has_fulltext, expected_status):
     assert result.label == ([f"{field}.empty" for field in fields[1:]] if expected_status else ["QUALITY_GOOD"])
 
 
+def test_paper_labels_missing_fulltext_flag():
+    field = "access_xinghe_repository_has_fulltext"
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={
+        "key_list": [field, "access_xinghe_repository_sha256"],
+    })
+    data = {"access_xinghe_repository_sha256": ""}
+
+    assert model.eval(Data(**data)).label == [f"{field}.missing_field"]
+    assert model.eval(Data(**data, **{field: False})).label == ["QUALITY_GOOD"]
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": [field]})
+    assert model.eval(Data(**{field: None})).label == [f"{field}.null"]
+    assert model.eval(Data(**{field: "unknown"})).label == [f"{field}.wrong_type"]
+
+
+@pytest.mark.parametrize("has_fulltext, expected_status", [(False, False), (True, True), (1, True)])
+def test_paper_fulltext_requires_page_count_and_processing_status(has_fulltext, expected_status):
+    fields = ["access_xinghe_repository_page_cnt", "access_xinghe_repository_process_status"]
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": fields})
+    data = Data(access_xinghe_repository_has_fulltext=has_fulltext, **dict.fromkeys(fields))
+
+    result = model.eval(data)
+    assert result.status is expected_status
+    assert result.label == ([f"{field}.required" for field in fields] if expected_status else ["QUALITY_GOOD"])
+
+
 @pytest.mark.parametrize("status, path, label", [
     (0, "", "QUALITY_GOOD"),
     (1, "s3://repository/paper", "QUALITY_GOOD"),
@@ -292,19 +467,32 @@ def test_paper_processed_path_depends_on_process_status(status, path, label):
 
 
 @pytest.mark.parametrize("identifiers, indexed_in", [
-    ({}, ["openalex"]),
     ({"openalex": {"id": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, ["openalex"]),
     ({"openalex": "W42"}, ["openalex", "arxiv"]),
     ({"DOI": "10.1038/s41586-025-00001-0"}, []),
     ({"doi": "https://doi.org/10.1038/s41586-025-00001-0"}, []),
 ])
-def test_paper_identifiers_accepts_objects_regardless_of_contents(identifiers, indexed_in):
+def test_paper_identifiers_accepts_nonempty_objects_regardless_of_contents(identifiers, indexed_in):
     model = rule_paper.RulePaperFieldValidation()
     model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["identifiers"]})
 
     result = model.eval(Data(identifiers=identifiers, indexed_in=indexed_in))
     assert result.status is False
     assert result.label == ["QUALITY_GOOD"]
+
+
+@pytest.mark.parametrize("record, expected_label", [
+    ({"identifiers": {}, "doi": ""}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": None}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": " \t"}, "QUALITY_GOOD"),
+    ({"identifiers": {}, "doi": "10.1038/s41586-025-00001-0"}, "identifiers.required"),
+    ({"identifiers": {"openalex": "W42"}, "doi": "10.1038/s41586-025-00001-0"}, "QUALITY_GOOD"),
+])
+def test_paper_identifiers_required_when_doi_is_present(record, expected_label):
+    model = rule_paper.RulePaperFieldValidation()
+    model.dynamic_config = model.dynamic_config.model_copy(update={"key_list": ["identifiers"]})
+
+    assert model.eval(Data(**record)).label == [expected_label]
 
 
 @pytest.mark.parametrize(
@@ -1256,7 +1444,7 @@ def test_paper_locations_flags_use_else_branch_for_missing_or_invalid_version(ve
 
 
 def test_paper_check_can_be_replaced_independently(monkeypatch):
-    assert rule_paper.check_title is rule_quanliang.check_title
+    assert rule_paper._check_shared_title is rule_quanliang.check_title
     monkeypatch.setattr(
         rule_paper, "check_title",
         lambda value: (True, ["paper_specific"], ["paper title rejected"]),

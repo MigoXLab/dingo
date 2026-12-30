@@ -36,16 +36,18 @@
 | `publication_venue_biblio_volume` | 3 |
 | `publication_venue_biblio_issue` | 3 |
 | `publication_venue_biblio_pages` | 3 |
+| `publication_venue_name` | 3 |
 | `publication_venue_name_unified` | 5 |
 | `references` | 23 |
 | `related_works` | 23 |
 | `citations` | 23 |
 | `cited_by_api_url` | 4 |
+| `access_xinghe_repository_has_fulltext` | 3 |
 | `access_xinghe_repository_sha256` | 4 |
 | `access_xinghe_repository_origin_path` | 4 |
 | `access_xinghe_repository_model_name` | 5 |
 | `access_xinghe_repository_model_version` | 6 |
-| `primary_location` | 5 |
+| `primary_location` | 4 |
 | `best_oa_location` | 4 |
 | `access_xinghe_repository_content_length` | 3 |
 | `access_xinghe_repository_content_type` | 4 |
@@ -54,9 +56,10 @@
 | `access_xinghe_repository_is_broken` | 3 |
 | `access_xinghe_repository_obtain_timestamp` | 2 |
 | `access_xinghe_repository_origin_url` | 4 |
-| `access_xinghe_repository_page_cnt` | 3 |
+| `access_xinghe_repository_page_cnt` | 4 |
+| `access_xinghe_repository_process_status` | 4 |
 | `access_xinghe_repository_processed_path` | 4 |
-| `citation_count` | 4 |
+| `citation_count` | 3 |
 | `citation_normalized_percentile` | 10 |
 | `cited_by_percentile_year` | 10 |
 | `classifications` | 3 |
@@ -71,13 +74,12 @@
 | `primary_topic` | 3 |
 | `publication_publisher` | 3 |
 | `publication_venue_type` | 3 |
-| `reference_count` | 4 |
+| `reference_count` | 3 |
 | `s2fieldsofstudy` | 3 |
 | `topics` | 3 |
-| `track_id` | 4 |
 | `type` | 4 |
-| `unique_id` | 3 |
-| **合计** | **452** |
+| `unique_id` | 4 |
+| **合计** | **457** |
 
 ## metadata_type
 
@@ -110,6 +112,8 @@
 
 ## doi
 
+论文 DOI 独立校验，`metadata_type` 不参与判定。允许以 `""` 表示没有 DOI。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `doi` 字段。 |
@@ -127,7 +131,7 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `title` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `empty` | 值为空 | 若去除首尾空格后内容为空，则标记。 |
+| `empty` | 值为空白 | 接受空字符串 `""`。非空字符串去除首尾空白后为空时标记。 |
 | `too_short` | 内容过短 | 若去除首尾空格后长度小于 5 个字符，则标记。 |
 | `too_long` | 内容过长 | 若去除首尾空格后长度大于 1000 个字符，则标记。 |
 | `html_tag.formatting` | 包含普通排版标签 | 包含普通行内排版标签，如 `<i>`、`<b>`、`<strong>`、`<em>`、`<u>`、`<scp>`、`<tt>`，包括闭合标签和带属性的标签。 |
@@ -232,7 +236,7 @@
 | `invalid_keys` | key 不符合要求 | 若作者对象字段不符合要求，则标记。 |
 | `empty_name` | 名称为空 | 若至少一个作者姓名去除首尾空格后为空，则标记。 |
 | `duplicated_name` | 名称重复 | 非空作者名经去除首尾空白、连续空白折叠为一个空格并执行 Unicode 不区分大小写归一化后出现重复。 |
-| `multiple_names` | 单项疑似包含多个作者名 | 单个 `author[].name` 命中多人名信号，如末尾 `et al.`/“等”、连接词 `and`/“和”/“与”/“及”/顿号、分号或竖线、`Alice&Bob`、中西文逗号分隔的两个人名、多个逗号，或多个中文姓名由空白分隔。该规则以高召回方式生成候选。 |
+| `multiple_names` | 单项疑似包含多个作者名 | 明确的名单分隔符、姓名连接词、逗号分隔的多个人名或末尾的 `et al.`/“等”可以触发。单个姓名的首字母、常见姓名后缀，以及 CJK 姓名中的空格可通过。 |
 | `invalid_separator` | 包含非法分隔符 | 作者名包含竖线、英文/中文分号，或连续两个英文/中文逗号，如 `Alice; Bob`、`张三，，李四`。 |
 | `invalid_orcid` | ORCID 不合法 | 非空 ORCID 不符合 `https://orcid.org/0000-0000-0000-000X` 形式，或未通过 MOD 11-2 校验位计算；空字符串允许。 |
 
@@ -294,7 +298,7 @@
 | `license.null` | 许可证为 null | `license` 为 `null` 时标记，先于类型检查。 |
 | `license.wrong_type` | 许可证类型错误 | `license` 不是字符串时标记，包括布尔值、数字、列表和对象。`null` 单独标记为 `license.null`。 |
 | `license.unsupported_value` | 许可证不合法 | `license` 仅允许字符串：`cc-by`、`cc-by-nc`、`cc-by-sa`、`cc-by-nd`、`cc-by-nc-sa`、`cc-by-nc-nd`、`other-oa`、`cc0`、`""`、`public-domain`、`publisher-specific-oa`、`publisher-specific`、`wiley-specific`、`elsevier-specific`、`oup-specific`、`acs-specific`、`rsc-specific`、`iop-specific`、`unspecified-oa`、`implied-oa`、`nonexclusive-distrib`、`gpl-v1`、`gpl-v2`、`gpl-v3`、`mit`、`apache-2-0`、`isc`、`ogl-c`、`pd`。 |
-| `source.wrong_type` | 来源类型错误 | `source` 的非 null 值不是对象时标记，例如字符串或列表。 |
+| `source.wrong_type` | 来源类型错误 | `source` 可以为 `null`，非 `null` 值须为对象。 |
 | `source.empty` | 来源为空 | `source` 是空对象 `{}` 时标记，跳过其内部检查，继续检查后续对象。 |
 | `source.missing_key` | 来源 key 缺失 | 非空 `source` 缺少以下任一 key 时逐项标记：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`listed_in`、`type`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`。允许额外 key。 |
 | `source.<字段>.null` | 列表元素为 null | `issn`、`listed_in`、`host_organization_lineage` 或 `host_organization_lineage_names` 的列表元素为 `null`。 |
@@ -389,7 +393,17 @@
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
 
+## publication_venue_name
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `publication_venue_name` 字段。 |
+| `null` | 值为 null | 字段值为 `null`。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串，允许 `""`。 |
+
 ## publication_venue_name_unified
+
+论文规则使用飞书《期刊字典标准化》V2（2026-07-14）的两张执行映射表。先匹配原刊名和去除首尾空白并转为大写的 ISSN；只有未命中复合映射时才按原刊名精确匹配。多个 ISSN 命中相同目标时采用该目标，命中不同目标或两张表都未命中时保留原刊名。
 
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
@@ -490,16 +504,26 @@
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `cited_by_api_url` 字段。 |
 | `wrong_type` | 字段类型错误 | 值的类型不是字符串时标记。 |
 | `null` | 值为 null | 检查字段值是否为 `null`。 |
-| `invalid_url` | URL 不合法 | 若URL 格式错误，则标记。 |
+| `invalid_url` | URL 不合法 | 非空字符串须为 HTTP(S) URL，且不能含未转义的空格、制表符或其他空白字符。 |
+
+## access_xinghe_repository_has_fulltext
+
+全文相关字段的条件校验在此字段缺失时按 `false` 处理。
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_has_fulltext` 字段。 |
+| `null` | 值为 null | 字段值为 `null`。 |
+| `wrong_type` | 字段类型错误 | 归一化后须为布尔值。SQL 返回的 `0`、`1` 及对应的布尔字符串会先转为布尔值。 |
 
 ## access_xinghe_repository_sha256
 
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `access_xinghe_repository_sha256` 字段。 |
-| `wrong_type` | 字段类型错误 | 检查当前字段的类型，并检查相关全文状态标记的类型。 |
-| `null` | 值为 null | 字段、摘要列表元素或关联的全文状态标记为 `null`。 |
-| `required` | 必填值为空 | `access_xinghe_repository_has_fulltext=true` 时，SHA256 是空字符串或空列表；当前实现不校验十六进制长度或摘要格式。 |
+| `wrong_type` | 字段类型错误 | SHA256 须为字符串，全文状态须为布尔值。 |
+| `null` | 值为 null | 字段或关联的全文状态标记为 `null`。 |
+| `required` | 必填值为空 | 有全文时，SHA256 为 `""`。无全文时允许 `""`。 |
 
 ## access_xinghe_repository_origin_path
 
@@ -533,20 +557,23 @@
 
 ## primary_location
 
+两个位置对象的子字段允许为 `null`。非空的 `is_oa`、`is_published` 和 `is_accepted` 须为布尔值，兼容 SQL 返回的整数 `0`、`1`。除 `source` 对象外，其余非空子字段须为字符串。`source` 中的 `is_oa`、`is_in_doaj`、`is_core` 使用相同布尔规则，`issn`、`listed_in`、`host_organization_lineage` 和 `host_organization_lineage_names` 须为字符串数组，其余已定义的非空子字段须为字符串。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `primary_location` 字段。 |
-| `source.null` | 值为 null | `source` 为 `null`。 |
-| `wrong_type` | 字段类型错误 | 字段值或 `source` 的非空值类型错误时标记。整个字段为 `null` 时允许通过。 |
+| `wrong_type` | 字段类型错误 | 位置对象、`source` 或其子字段类型不符合要求。原因标明出错的字段路径。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空位置对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。其 `source` 对象还须包含：`id`、`display_name`、`issn_l`、`issn`、`is_oa`、`is_in_doaj`、`is_core`、`host_organization`、`host_organization_name`、`host_organization_lineage`、`host_organization_lineage_names`、`type`。允许额外 key。 |
 
 ## best_oa_location
 
+子字段值使用与 `primary_location` 相同的类型规则。
+
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 检查输入对象中是否存在 `best_oa_location` 字段。 |
-| `wrong_type` | 字段类型错误 | 值不是对象时标记。`null` 允许通过。 |
+| `wrong_type` | 字段类型错误 | 位置对象、`source` 或其子字段类型不符合要求。原因标明出错的字段路径。 |
 | `empty` | 值为空对象 | 值为空对象 `{}` 时标记。 |
 | `missing_key` | key 缺失 | 非空对象缺少以下任一 key 时标记：`id`、`source`、`landing_page_url`、`pdf_url`、`is_oa`、`is_published`、`raw_source_name`、`raw_type`、`provenance`、`license`、`license_id`、`version`、`is_accepted`。允许额外 key。 |
 
@@ -559,6 +586,8 @@
 | `out_of_range` | 长度超出范围 | 文件长度小于 0。 |
 
 ## access_xinghe_repository_content_type
+
+接受 `audio/vnd.wave`、`audio/wav`、`audio/wave`、`audio/x-aiff`、`audio/x-pn-wav` 和 `audio/x-wav` 六种音频别名。
 
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
@@ -616,8 +645,18 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_page_cnt` 字段。 |
-| `wrong_type` | 字段类型错误 | 值须为整数或 `null`，布尔值按类型错误处理。 |
+| `required` | 必填值为空 | `access_xinghe_repository_has_fulltext=true` 且页数为 `null` 时标记。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。无全文时允许 `null`。 |
 | `out_of_range` | 页数超出范围 | 页数小于 0。 [文件完整性校验](https://aicarrier.feishu.cn/wiki/SV6nwCSfcirKZ3kXpA2c1XjmnIc) |
+
+## access_xinghe_repository_process_status
+
+| Label 名 | 中文名称 | 标签含义 |
+|---|---|---|
+| `missing_field` | 字段缺失 | 输入对象中没有 `access_xinghe_repository_process_status` 字段。 |
+| `required` | 必填值为空 | `access_xinghe_repository_has_fulltext=true` 且处理状态为 `null` 时标记。 |
+| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。无全文时允许 `null`。 |
+| `unsupported_value` | 处理状态不受支持 | 值须为 `0`（未处理）或 `1`（已处理）。 |
 
 ## access_xinghe_repository_processed_path
 
@@ -633,8 +672,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `citation_count` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `wrong_type` | 字段类型错误 | 值须为整数或 `null`，布尔值按类型错误处理。 |
 | `out_of_range` | 被引次数超出范围 | 被引次数小于 0。 |
 
 ## citation_normalized_percentile
@@ -721,7 +759,7 @@
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `identifiers` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为对象，允许空对象 `{}`。 |
+| `wrong_type` | 字段类型错误 | 值须为非空对象。空对象 `{}` 触发此标签。 |
 
 ## indexed_in
 
@@ -776,8 +814,7 @@
 | Label 名 | 中文名称 | 标签含义 |
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `reference_count` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为整数，布尔值按类型错误处理。 |
+| `wrong_type` | 字段类型错误 | 值须为整数或 `null`，布尔值按类型错误处理。 |
 | `out_of_range` | 参考文献数超出范围 | 参考文献数小于 0。 |
 
 ## s2fieldsofstudy
@@ -796,15 +833,6 @@
 | `null` | 值为 null | 字段或列表元素为 `null`。 |
 | `wrong_type` | 字段类型错误 | 值须为对象列表，允许 `[]`。 |
 
-## track_id
-
-| Label 名 | 中文名称 | 标签含义 |
-|---|---|---|
-| `missing_field` | 字段缺失 | 输入对象中没有 `track_id` 字段。 |
-| `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为字符串。 |
-| `invalid_format` | 追踪标识格式错误 | 值须可解析为 UUIDv4。 |
-
 ## type
 
 | Label 名 | 中文名称 | 标签含义 |
@@ -820,4 +848,5 @@
 |---|---|---|
 | `missing_field` | 字段缺失 | 输入对象中没有 `unique_id` 字段。 |
 | `null` | 值为 null | 字段值为 `null`。 |
-| `wrong_type` | 字段类型错误 | 值须为字符串。 允许空字符串。 |
+| `wrong_type` | 字段类型错误 | 值须为字符串。 |
+| `empty` | 值为空 | 值为空字符串或仅含空白。 |

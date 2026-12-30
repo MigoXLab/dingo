@@ -1,7 +1,7 @@
 {
-  "prompt_list": ["PromptRepeat"],
+  "prompt_list": ["LLMTextRepeat"],
   "llm_config": {
-    "LLMTextQualityPromptBase": {
+    "LLMTextRepeat": {
       "model": "enter your llm, such as:deepseek-chat",
       "key": "enter your key, such as:sk-123456789012345678901234567890xx",
       "api_url": "enter remote llm api url, such as:https://api.deepseek.com/v1"

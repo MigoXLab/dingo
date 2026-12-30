@@ -345,7 +345,7 @@ class RuleHallucinationHHEM(BaseRule):
 
         return {
             # "overall_score": getattr(result, 'score', 0.0),
-            "is_hallucinated": result.eval_status,
+            "is_hallucinated": result.status,
             "threshold": cls.dynamic_config.threshold,
             # "assessment_type": result.type,
             # "assessment_name": result.name,

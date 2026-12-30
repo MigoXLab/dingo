@@ -341,6 +341,16 @@ def test_hhem_verdicts(monkeypatch, support, status, label):
     assert result.score == pytest.approx(1 - support)
 
 
+@pytest.mark.parametrize("support, hallucinated", [(0.9, False), (0.1, True)])
+def test_hhem_detailed_output(monkeypatch, support, hallucinated):
+    monkeypatch.setattr(RuleHallucinationHHEM, "load_model", classmethod(lambda cls: None))
+    monkeypatch.setattr(RuleHallucinationHHEM, "_support_prob", classmethod(lambda cls, context, claim: support))
+    output = RuleHallucinationHHEM.evaluate_with_detailed_output(WITH_CONTEXT)
+    assert output["is_hallucinated"] is hallucinated
+    assert output["threshold"] == RuleHallucinationHHEM.dynamic_config.threshold
+    assert output["analysis"]
+
+
 def test_hhem_missing_context_is_still_an_issue():
     result = RuleHallucinationHHEM.eval(DATA)
     assert (result.status, result.applicable, result.label) == (True, True, ["QUALITY_BAD_HALLUCINATION.MISSING_CONTEXT"])

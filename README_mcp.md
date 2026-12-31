@@ -237,7 +237,7 @@ Runs a Dingo evaluation (rule-based or LLM-based).
         *   **Absolute paths**: Used directly if the file exists
         *   **Project-relative paths** (legacy): Falls back to project root if not found in CWD
     *   `evaluation_type` (Literal["rule", "llm"]): Type of evaluation.
-    *   `eval_group_name` (str): Rule group name for `rule` type (default: `""` which uses 'default'). Valid rule groups are dynamically loaded from Dingo's Model registry. Use `list_dingo_components(component_type="rule_groups")` to see available groups. Ignored for `llm` type.
+    *   `eval_group_name` (str): Rule group name for `rule` type (default: `""` which uses 'default'). Valid rule groups are dynamically loaded from Dingo's Model registry. Use `list_dingo_components(component_type="rule_groups")` to see available groups. For `llm` type, the name of the LLM to run (optional when `custom_config` has a `prompt_list`).
     *   `output_dir` (Optional[str]): Directory to save outputs. Defaults to a `dingo_output_*` subdirectory within the parent directory of `input_path`.
     *   `task_name` (Optional[str]): Name for the task (used in output path generation). Defaults to `mcp_eval_<uuid>`.
     *   `save_data` (bool): Whether to save detailed JSONL output (default: True).

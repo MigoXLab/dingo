@@ -691,13 +691,21 @@ def _run_dingo_evaluation_internal(
         log.info("LLM evaluation type selected.")
         # For LLM evaluation, the eval is determined by custom_config
         # Get LLM evaluator name from custom_config's prompt_list
-        if loaded_custom_config and 'prompt_list' in loaded_custom_config:
-            for prompt_name in loaded_custom_config['prompt_list']:
-                # Find LLM class that uses this prompt
+        loaded_custom_config = loaded_custom_config or {}
+        prompt_list = loaded_custom_config.get('prompt_list')
+        if not prompt_list and eval_group_name:
+            # LLMs that build their messages themselves have no entry in prompt_list
+            prompt_list = [eval_group_name]
+        if prompt_list:
+            for prompt_name in prompt_list:
+                if not prompt_name:
+                    # An LLM without a prompt would match an empty entry
+                    continue
+                # Find the LLM with this name, or the LLM class that uses this prompt
                 try:
                     Model.load_model()
                     for llm_name, llm_cls in Model.llm_name_map.items():
-                        if hasattr(llm_cls, 'prompt') and llm_cls.prompt == prompt_name:
+                        if prompt_name in (llm_name, getattr(llm_cls, 'prompt', None)):
                             # Build config from custom_config's llm_config
                             llm_config = None
                             if loaded_custom_config.get('llm_config'):
@@ -705,11 +713,21 @@ def _run_dingo_evaluation_internal(
                             eval_item = {"name": llm_name}
                             if llm_config:
                                 eval_item["config"] = llm_config
+                            if eval_item in evals_list:
+                                # The same LLM was given by its name and by its prompt
+                                break
                             evals_list.append(eval_item)
                             log.info(f"Added LLM evaluator: {llm_name}")
                             break
                 except Exception as e:
                     log.warning(f"Failed to find LLM for prompt '{prompt_name}': {e}")
+
+        if not evals_list:
+            # Without an evaluator every record would be reported as good
+            raise ValueError(
+                f"No LLM evaluator found for {prompt_list}. "
+                f"Use 'list_dingo_components(component_type=\"llm_models\")' to see all available LLMs."
+            )
 
     # Build the evaluator configuration
     evaluator_config = [

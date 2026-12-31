@@ -25,6 +25,18 @@ class TestRuleDocRepeat:
 
 
 class TestRuleDocFormulaRepeat:
+    @pytest.mark.parametrize("left, right", [("$$", "$$"), (r"\(", r"\)"), (r"\[", r"\]")])
+    def test_every_formula_delimiter_is_read(self, left, right):
+        repeated = RuleDocFormulaRepeat.eval(Data(data_id="1", content="we have " + left + "x + " + r"\alpha " * 8 + right))
+        assert repeated.status is True
+        normal = RuleDocFormulaRepeat.eval(Data(data_id="1", content=f"we have {left}x^2 + y^2 = z^2{right}"))
+        assert normal.status is False
+
+    def test_line_spacing_does_not_open_a_formula(self):
+        content = r"a \\[5pt] b" + " and so on" * 5 + r" \[x^2\]"
+        res = RuleDocFormulaRepeat.eval(Data(data_id="1", content=content))
+        assert res.status is False
+
     def test_rule_doc_formula_repeat(self):
         data = Data(data_id="1",content="we are a $$x^2 + y^2 + z^2 == z^\\sqrt{4}\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots\\dots$$ , we are a $$x^2 + y^2 = z^2$$ ")
         res = RuleDocFormulaRepeat.eval(data)

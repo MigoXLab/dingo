@@ -599,11 +599,11 @@ class RuleDocFormulaRepeat(BaseRule):
         res = EvalDetail(metric=cls.__name__)
 
         # 提取所有公式
-        pattern = r'(?:\$\$(.*?)\$\$|\\\((.*?)\\\))'
+        pattern = r'(?:\$\$(.*?)\$\$|\\\((.*?)\\\)|(?<!\\)\\\[(.*?)\\\])'  # \\[5pt] is line spacing
         matches = re.findall(pattern, input_data.content, re.DOTALL)
         formulas = []
         for match in matches:
-            formula = match[0] or match[1]  # 取非空的那个
+            formula = "".join(match)  # 只有一个非空
             formulas.append(formula.strip())
         if not formulas:
             return res

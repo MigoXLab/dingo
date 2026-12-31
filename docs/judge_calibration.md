@@ -108,6 +108,7 @@ The first row is for files saved before these metrics marked their own failure a
 | `LLMFactCheckPublic` | `QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_ERROR` |
 | `LLMTaskDifficulty` | `QUALITY_BAD.TASK_DIFFICULTY_ERROR` |
 | `LLMInstructionClarity` | `QUALITY_BAD.INSTRUCTION_CLARITY_ERROR` |
+| `LLMPerspective` | `QUALITY_BAD.API_LOSS` |
 | `RuleHallucinationHHEM` | `QUALITY_BAD_HALLUCINATION.MINICHECK_ERROR` |
 | `AgentFactCheck` | `QUALITY_BAD_AGENT_ERROR`, `QUALITY_BAD_DEPENDENCY_MISSING`, `QUALITY_BAD_LANGCHAIN_NOT_INSTALLED` |
 | `AgentHallucination` | `QUALITY_BAD_AGENT_ERROR`, `QUALITY_BAD_DELEGATION_ERROR` |
@@ -121,7 +122,7 @@ Limits:
 - `result_save.field_list` must keep the label, the case ID and the results (`dingo_result`, or `raw_data` and `eval_details`).
 - Results saved before Dingo had the `applicable` field are rejected, because a failed judge call cannot be told from a pass in them.
 - With `raw: true`, Dingo renames an input field called `dingo_id` or `dingo_result` (to `dingo_id_old_v1`, for example). Use another field for the case ID.
-- Some failures are still saved as a judgement. `ArticleFactChecker` saves a claim whose check failed as unverifiable, which counts as `fail`. So does `QUALITY_BAD.API_LOSS` from `LLMPerspective`. `AgentFactCheck` saves a reply without a recognizable answer as good, which counts as `pass`. So do `Artimuse_Fail.Exception` and the `GlobalError` labels of the image rules.
+- Some failures are still saved as a judgement. `ArticleFactChecker` saves a claim whose check failed as unverifiable, which counts as `fail`. `AgentFactCheck` saves a reply without a recognizable answer as good, which counts as `pass`. So do `Artimuse_Fail.Exception` and the `GlobalError` labels of the image rules.
 - Some earlier failures share their label with a judgement and still count as one. `AgentHallucination` saved a failed claim extraction as `QUALITY_GOOD` (`pass`), and a failed web search as `QUALITY_BAD_NO_WEB_CONTEXT` (`fail`), like a search that found nothing. `LLMFactCheckPublic` scored a check that returned verdicts for only some claims, and saved one without any verdict as `QUALITY_BAD_FACTUALITY.FACTUALITY_CHECK_FAILED` (`fail`). `LLMInstructionClarity` (`fail`) and `LLMTaskDifficulty` (`pass`) read a reply without a score as 0. Failures that your own `BaseAgent` subclasses saved earlier count as `fail`.
 - Metrics that only classify or tag a record never set `status`, so they count as `pass`; do not calibrate them.
 - The per-label files written without `merge` leave out part of the results. The Spark executor writes no result files, and the retrieval executor writes a different report. None of these are supported.

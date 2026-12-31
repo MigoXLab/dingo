@@ -63,6 +63,20 @@ def test_llm_given_by_name_and_by_prompt_runs_once(run_llm):
     assert [item.name for item in evals] == ["LLMTextRepeat"]
 
 
+@pytest.mark.parametrize(
+    "config",
+    [
+        "examples/mcp/config_api_llm.json",
+        "examples/mcp/config_self_deployed_llm.json",
+        '{"prompt_list": ["LLMTextRepeat"], "llm_config": {"LLMTextRepeat": {"key": "enter your key"}}}',
+    ],
+)
+def test_llm_evaluation_accepts_a_config_path_or_json_string(run_llm, config):
+    evals = run_llm("", custom_config=config)
+    assert [item.name for item in evals] == ["LLMTextRepeat"]
+    assert evals[0].config.key.startswith("enter your key")
+
+
 def test_llm_evaluation_without_a_known_llm_is_an_error(run_llm):
     with pytest.raises(ValueError, match="No LLM evaluator found for \\['PromptRepeat'\\]"):
         run_llm("", custom_config={"prompt_list": ["PromptRepeat"]})

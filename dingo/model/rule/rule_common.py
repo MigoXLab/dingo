@@ -1133,11 +1133,11 @@ class RuleHtmlEntity(BaseRule):
         # maked_entities = [f"{entity}" for entity in entities]
         all_entities = full_entities + half_entities
         error_entity = []
-        num = 0
         for entity in all_entities:
             if entity in content:
-                num += content.count(entity)
                 error_entity.append(entity)
+        # "&nbsp;" also contains "&nbsp", so counting the half forms counts each entity once
+        num = sum(content.count(entity) for entity in half_entities)
         if num / len(content) >= 0.01:
             res.status = True
             res.label = [f"{cls.metric_type}.{cls.__name__}"]

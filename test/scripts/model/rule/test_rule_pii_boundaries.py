@@ -49,3 +49,29 @@ def test_resume_rules_read_values_next_to_chinese_letters():
     data = Data(data_id="1", content="邮箱zhangsan@example.com身份证110101199001011234已核验")
     assert RuleResumeEmailMissing.eval(data).status is False
     assert RuleResumeIDCard.eval(data).status is True
+
+
+@pytest.mark.parametrize(
+    ("number", "masked"),
+    [
+        ("3782 822463 10005", "***********0005"),  # American Express, 4-6-5
+        ("3714-496353-98431", "***********8431"),
+        ("3056 930902 5904", "**********5904"),  # Diners Club, 4-6-4
+        ("3852-000002-3237", "**********3237"),
+    ],
+)
+def test_cards_printed_in_three_groups_are_found(number, masked):
+    res = RulePIIDetection.eval(Data(data_id="1", content=f"Card: {number}, exp 12/27"))
+    assert res.status is True
+    assert res.reason == [f"High Risk PII: 信用卡号({masked})"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Card: 3782 822463 10006",  # fails the Luhn check
+        "Order 1234 567890 12347",  # passes the Luhn check, but no such card starts with 1
+    ],
+)
+def test_other_numbers_in_three_groups_are_not_cards(content):
+    assert RulePIIDetection.eval(Data(data_id="1", content=content)).status is False

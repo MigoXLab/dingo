@@ -785,9 +785,10 @@ class TestLocal:
         assert "TestMetric1" in result.metrics_score_stats["field1"]
         assert "TestMetric2" in result.metrics_score_stats["field1"]
 
-        # 验证 scores 列表已被删除（calculate_metrics_score_averages 会删除它）
-        assert "scores" not in result.metrics_score_stats["field1"]["TestMetric1"]
-        assert "scores" not in result.metrics_score_stats["field1"]["TestMetric2"]
+        # 验证中间累计值已被删除（calculate_metrics_score_averages 会删除它们）
+        for stats in result.metrics_score_stats["field1"].values():
+            assert "score_sum" not in stats
+            assert "squared_deviations" not in stats
 
         # 验证统计值正确
         assert result.metrics_score_stats["field1"]["TestMetric1"]["score_average"] == 8.5

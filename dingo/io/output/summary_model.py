@@ -1,4 +1,4 @@
-import statistics
+import math
 from typing import Any, Dict, Iterable, List
 
 from pydantic import BaseModel, Field
@@ -36,7 +36,7 @@ class SummaryModel(BaseModel):
     label_stats: Dict[str, List[LabelStat]] = Field(default_factory=dict)
 
     # 新增：指标分数统计（用于RAG等评估场景）
-    # 结构：{field_key: {metric_name: {scores, score_average, ...}}}
+    # 结构：{field_key: {metric_name: {score_average, score_count, ...}}}
     metrics_score_stats: Dict[str, Dict[str, Dict[str, Any]]] = Field(default_factory=dict)
     token_usage_stats: Dict[str, Dict[str, Dict[str, Any]]] = Field(default_factory=dict)
     statistics: Dict[str, Dict[str, Dict[str, int]]] = Field(default_factory=dict)
@@ -112,16 +112,28 @@ class SummaryModel(BaseModel):
         metric_stats = self.metrics_score_stats.setdefault(field_key, {}).setdefault(
             metric_name,
             {
-                'scores': [],
                 'score_average': 0.0,
                 'score_count': 0,
                 'score_min': None,
-                'score_max': None
+                'score_max': None,
+                # Running values, dropped by calculate_metrics_score_averages. The summary
+                # is copied after every batch, so it must not hold every single score.
+                'score_sum': 0.0,
+                'squared_deviations': 0.0,
             }
         )
 
-        metric_stats['scores'].append(score)
-        metric_stats['score_count'] += 1
+        count = metric_stats['score_count']
+        if count == 0:
+            metric_stats['score_min'] = metric_stats['score_max'] = score
+        else:
+            metric_stats['score_min'] = min(metric_stats['score_min'], score)
+            metric_stats['score_max'] = max(metric_stats['score_max'], score)
+            # Welford's update of the sum of squared deviations from the mean
+            deviation = score - metric_stats['score_sum'] / count
+            metric_stats['squared_deviations'] += deviation * deviation * count / (count + 1)
+        metric_stats['score_sum'] += score
+        metric_stats['score_count'] = count + 1
 
     def add_token_usage(self, field_key: str, metric_name: str, usage: TokenUsage):
         """
@@ -193,23 +205,17 @@ class SummaryModel(BaseModel):
     def calculate_metrics_score_averages(self):
         """
         计算所有字段和指标分数的平均值、最小值、最大值、标准差
-
-        使用 statistics 模块进行统计计算，提高代码可读性和健壮性
         """
-        for field_key, metrics in self.metrics_score_stats.items():
-            for metric_name, stats in metrics.items():
-                scores = stats['scores']
-                if scores:
-                    # 使用 statistics 模块进行计算
-                    mean = statistics.mean(scores)
-                    stats['score_average'] = round(mean, 2)
-                    stats['score_min'] = round(min(scores), 2)
-                    stats['score_max'] = round(max(scores), 2)
-                    # 计算标准差
-                    if len(scores) > 1:
-                        stats['score_std_dev'] = round(statistics.pstdev(scores), 2)
-                    # 清理scores列表以减少存储空间（保留统计信息即可）
-                    del stats['scores']
+        for metrics in self.metrics_score_stats.values():
+            for stats in metrics.values():
+                count = stats['score_count']
+                score_sum = stats.pop('score_sum')
+                squared_deviations = stats.pop('squared_deviations')
+                stats['score_average'] = round(score_sum / count, 2)
+                stats['score_min'] = round(stats['score_min'], 2)
+                stats['score_max'] = round(stats['score_max'], 2)
+                if count > 1:
+                    stats['score_std_dev'] = round(math.sqrt(squared_deviations / count), 2)
 
     def get_metrics_score_summary(self, field_key: str) -> Dict[str, float]:
         """

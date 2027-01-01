@@ -106,7 +106,7 @@ class LLMHtmlExtractCompare(BaseOpenAI):
 
         if tool_a_md is None or tool_b_md is None:
             raise ValueError(
-                "LLMHtmlExtractCompare requires Tool A and Tool B markdown. "
+                f"{cls.__name__} requires Tool A and Tool B markdown. "
                 "Provide raw_data['magic_md'] and raw_data['content'], or provide Data.prompt (tool A) "
                 "and Data.reference (tool B)."
             )

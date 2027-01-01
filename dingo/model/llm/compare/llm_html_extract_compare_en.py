@@ -1,19 +1,12 @@
-import json
-import re
-from typing import List
-
-from dingo.io.input import Data, RequiredField
-from dingo.io.output.eval_detail import EvalDetail
 from dingo.model import Model
-from dingo.model.llm.base_openai import BaseOpenAI
-from dingo.model.response.response_class import ResponseScoreTypeNameReason
-from dingo.utils import log
-from dingo.utils.exception import ConvertJsonError
+from dingo.model.llm.compare.llm_html_extract_compare import LLMHtmlExtractCompare
 
 
 @Model.llm_register("LLMHtmlExtractCompareEn")
-class LLMHtmlExtractCompareEn(BaseOpenAI):
-    _required_fields = [RequiredField.CONTENT]
+class LLMHtmlExtractCompareEn(LLMHtmlExtractCompare):
+    """LLMHtmlExtractCompare 的英文提示词版本，输入和判官回复的处理相同"""
+
+    client = None  # 不沿用父类的客户端，两个评估器的配置可以不同
     prompt = r"""
     You are a professional HTML content extraction evaluator, skilled in analyzing the conversion quality between HTML code and Markdown text. I will provide three pieces of content:
 
@@ -53,86 +46,34 @@ class LLMHtmlExtractCompareEn(BaseOpenAI):
     3. **Issue Feedback**: Strictly identify problems by the 8 module types above; return empty list if no issues.
 
     4. **Return Result**: JSON format with 3 fields: score, name, reason.
-    - `score`: 1 if Tool A is better, 2 if Tool B is better.
+    - `score`: 1 if Tool A is better, 2 if Tool B is better, 0 if both are about the same.
     - `name`: Must be one of the 8 module types, selecting the module with greatest difference.
     - `reason`: Objective description of performance differences in that module.
 
     Example Output:
-    {
-    "score": [1|2],
+    {{
+    "score": [0|1|2],
     "name": "[module_type]",
     "reason": "[objective description of differences]"
-    }
+    }}
+
+    ### Original HTML Code:
+
+    ```html
+    {}
+    ```
+
+    ### Tool A's Extracted Markdown:
+
+    ```md
+    {}
+    ```
+
+    ### Tool B's Extracted Markdown:
+
+    ```md
+    {}
+    ```
+
+    Return only one JSON object, without any other explanation or analysis!
     """
-
-    @classmethod
-    def build_messages(cls, input_data: Data) -> List:
-        messages = [
-            {
-                "role": "user",
-                "content": cls.prompt.format(
-                    input_data.content,
-                    input_data.raw_data["magic_md"],
-                    input_data.raw_data["content"],
-                ),
-            }
-        ]
-        return messages
-
-    @classmethod
-    def process_response(cls, response: str) -> EvalDetail:
-        log.info(response)
-
-        response_think = ""
-        if response.startswith("<think>"):
-            think_content = re.search(
-                r"<think>(.*?)</think>", response, flags=re.DOTALL
-            )
-            response_think = think_content.group(1).strip()
-            response = re.sub(r"<think>.*?</think>", "", response, flags=re.DOTALL)
-            response = response.strip()
-        if response.startswith("```json"):
-            response = response[7:]
-        if response.startswith("```"):
-            response = response[3:]
-        if response.endswith("```"):
-            response = response[:-3]
-        try:
-            response_json = json.loads(response)
-            response_json["reason"] += "\n"
-            response_json["reason"] += response_think
-        except json.JSONDecodeError:
-            raise ConvertJsonError(f"Convert to JSON format failed: {response}")
-
-        response_model = ResponseScoreTypeNameReason(**response_json)
-
-        result = EvalDetail(metric=cls.__name__)
-        # status
-        if response_model.score != 1:
-            result.status = True
-
-        # type
-        # if response_model.score == 1:
-        #     result.type = "TOOL_ONE_BETTER"
-        # if response_model.score == 2:
-        #     result.type = "TOOL_TWO_BETTER"
-        # if response_model.score == 0:
-        #     result.type = "TOOL_EQUAL"
-        #
-        # # name
-        # result.name = response_model.name
-        #
-        # # reason
-        # result.reason = [json.dumps(response_json, ensure_ascii=False)]
-
-        tmp_type = ''
-        if response_model.score == 1:
-            tmp_type = "TOOL_ONE_BETTER"
-        if response_model.score == 2:
-            tmp_type = "TOOL_TWO_BETTER"
-        if response_model.score == 0:
-            tmp_type = "TOOL_EQUAL"
-        result.label = [f"{tmp_type}.{response_model.name}"]
-        result.reason = [json.dumps(response_json, ensure_ascii=False)]
-
-        return result

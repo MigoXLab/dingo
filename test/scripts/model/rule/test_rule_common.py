@@ -6,7 +6,7 @@ from dingo.io.output.eval_detail import QualityLabel
 from dingo.model.rule.guobiao.rule_tc609_quality import (Rule_TC609_0101_DocBasicInfoCompleteness, Rule_TC609_0102_DocContentFeatureCompleteness, Rule_TC609_0103_DocConstructionProcessCompleteness,
                                                          Rule_TC609_0104_DocApplicationCompleteness, Rule_TC609_0303_DataTimeRange, Rule_TC609_02080101_TextPerplexity)
 from dingo.model.rule.guobiao.rule_tc609_quality_base import Rule_TC609_01_DocCompleteness
-from dingo.model.rule.rule_common import (RuleContentNull, RuleDocFormulaRepeat, RuleDocRepeat, RuleEnterMore, RuleHeadWordRu, RuleHeadWordVi, RulePIIDetection, RuleRLTestCaseValidity,
+from dingo.model.rule.rule_common import (RuleContentNull, RuleDocFormulaRepeat, RuleDocRepeat, RuleEnterMore, RuleHeadWordRu, RuleHeadWordVi, RuleHtmlEntity, RulePIIDetection, RuleRLTestCaseValidity,
                                           RuleThinkTagIntegrity, RuleUnsafeWords, RuleWatermark)
 
 
@@ -692,3 +692,13 @@ class TestRuleContentNull:
         res = RuleContentNull.eval(Data(data_id="1", content="Some text"))
         assert res.status is False
         assert res.label == [QualityLabel.QUALITY_GOOD]
+
+
+class TestRuleHtmlEntity:
+    @pytest.mark.parametrize("entity", ["&nbsp;", "＆nbsp；", "&nbsp"])
+    @pytest.mark.parametrize("count, status", [(9, False), (10, True)])
+    def test_each_entity_counts_once(self, entity, count, status):
+        """The limit is one entity per 100 characters, with or without a semicolon."""
+        content = (entity + " ") * count
+        res = RuleHtmlEntity.eval(Data(data_id="1", content=content.ljust(1000, "a")))
+        assert res.status is status
